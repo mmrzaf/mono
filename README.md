@@ -40,9 +40,15 @@ The debug APK lands in `app/build/outputs/apk/debug`. Without signing variables 
 
 ## Releases
 
-GitHub Actions checks formatting, runs the tests and lint, builds both variants and verifies the exported schema on pushes to `main`, `develop` and `release/*`, and on pull requests. Pushing a tag `v<version>` (for example `v1.0.0`) builds a signed release APK and publishes it with its SHA-256. The tag must equal `versionName` in `app/build.gradle.kts`. Raise `versionCode` for every release.
+Three workflows run on GitHub Actions, with every action pinned by commit.
 
-The release job needs these repository secrets: `KEYSTORE_BASE64` (the keystore file, base64 encoded), `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`.
+- `verify` checks formatting, runs the unit tests, lints both variants, builds both APKs, checks that the release APK is under 15 MB and asks for no network permission, and checks that the exported Room schema is committed. It writes test, lint and size tables to the run summary.
+- `smoke` installs the debug APK on an emulator, opens it, kills it, opens it again, and fails on a crash, an ANR or a lost foreground.
+- `Android CI` runs both on pushes to `main`, `develop` and `release/*`, and on pull requests.
+
+Pushing a tag `v<version>` runs `Release`: verify, then smoke on API 30, 34 and 36, then a signed build, then a separate publish job. The tag must equal `versionName` in `app/build.gradle.kts`, point at the checked-out commit and be on `main`. The APK is signature-checked, attested and published with its SHA-256; an existing release is never overwritten. Raise `versionCode` for every release.
+
+The release needs these repository secrets: `KEYSTORE_BASE64` (the keystore file, base64 encoded), `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`.
 
 ## How it works
 
