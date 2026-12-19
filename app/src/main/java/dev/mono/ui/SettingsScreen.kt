@@ -71,7 +71,7 @@ fun SettingsScreen(model: LibraryViewModel, settings: Settings, onClose: () -> U
         roots.forEach { root ->
             FolderRow(
                 root,
-                onRestore = { choose.launch(root.uri.toUri()) },
+                onRestore = { choose.launch(root.uri.toUri().asDocument()) },
                 onRemove = { model.removeFolder(root) },
             )
         }
@@ -204,6 +204,10 @@ private fun FolderRow(root: Root, onRestore: () -> Unit, onRemove: () -> Unit) {
         )
     }
 }
+
+/** The picker opens at a document, so a tree uri is turned into its root document. */
+private fun android.net.Uri.asDocument(): android.net.Uri =
+    DocumentsContract.buildDocumentUriUsingTree(this, DocumentsContract.getTreeDocumentId(this))
 
 @Composable
 private fun folderLabel(uri: String): String {
