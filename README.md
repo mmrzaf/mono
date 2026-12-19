@@ -28,6 +28,10 @@ GitHub Actions runs tests, lint and both builds on every push to main, develop a
 
 Updates must be signed with the same key and carry a higher versionCode. Installing a build signed with a different key requires uninstalling first, which erases local data including playlists.
 
+## Not goals
+
+No streaming or network access, no formats other than MP3, no tag editing, no equalizer, no cloud sync.
+
 ## Design
 
 - Data.kt manages the Room schema, manual recursive folder traversal and transactional index replacement. Files retain metadata and play counts by document identity. Moves across providers can change identity. Unavailable references stay in saved lists and reappear if the same document becomes available.
@@ -38,4 +42,4 @@ Updates must be signed with the same key and carry a higher versionCode. Install
 
 ## Distribution
 
-Project code uses the included MIT license. AndroidX, Kotlin and other dependencies retain their respective licenses. This project has not been submitted to an app store. See VERIFICATION.md for tested behavior and remaining device checks.
+Project code uses the included MIT license. AndroidX, Kotlin and other dependencies retain their respective licenses. See VERIFICATION.md for tested behavior and remaining device checks.
