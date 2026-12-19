@@ -4,6 +4,7 @@ on:
     branches: [main, develop, 'release/**']
     tags: ['v*']
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -16,7 +17,9 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease
+      - run: ./gradlew spotlessCheck testDebugUnitTest lintDebug assembleDebug assembleRelease
+      - name: Check the exported Room schema is committed
+        run: git status --porcelain --untracked-files=all -- app/schemas | tee /dev/stderr | (! grep .)
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -24,6 +27,7 @@ jobs:
           path: |
             app/build/reports
             app/build/test-results
+            app/schemas
 
   release:
     needs: verify
@@ -39,7 +43,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check the tag names the built version
         run: |
-          version=$(sed -n "s/.*versionName '\(.*\)'.*/\1/p" app/build.gradle)
+          version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
           test "$GITHUB_REF_NAME" = "v$version" || { echo "Tag $GITHUB_REF_NAME does not match versionName $version"; exit 1; }
       - name: Restore the signing key
         env:
