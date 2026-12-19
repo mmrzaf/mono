@@ -12,18 +12,21 @@ A local MP3 player for Android 11 and newer. Kotlin, Compose, Media3, Room and D
 6. Long-press a row to select. In selection mode, tap the circles beside groups or open groups and tap individual tracks. Play and Shuffle replace the queue. Play next inserts the selection, moving existing entries. Use More to save, share or permanently delete selected files.
 7. For saved lists, choose Playlist from the group menu. Open a playlist and use More to rename or delete it. In ascending Saved order, select tracks and use Move up or Move down. Removing entries preserves the original files. The expanded player also offers Save queue as playlist.
 
-## Build on Linux
+## Build
 
-Install a JDK 17 and Android SDK platform 35 with Build Tools 35.0.0. Point ANDROID_HOME at the SDK. With network access for the initial dependency download, run from this directory:
+Install JDK 17 and Android SDK platform 35 with Build Tools 35.0.0, and point ANDROID_HOME at the SDK. With network access for the first dependency download, run:
 
 ```sh
-chmod +x gradlew
 ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease
 ```
 
-Open this folder as an Android Studio project or use the wrapper. The debug output is app/build/outputs/apk/debug/app-debug.apk. Release builds shrink code and resources. Gradle produces an unsigned release APK under app/build/outputs/apk/release. Use Android Studio's Generate Signed App Bundle or APK flow or Android SDK apksigner with a private key you control. Keep the same signing identity and increase versionCode for updates. Never commit keystores or credentials.
+The debug APK is app/build/outputs/apk/debug/app-debug.apk. Without signing variables, assembleRelease produces an unsigned APK. To sign locally set KEYSTORE_FILE, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD. Never commit keystores or credentials.
 
-The separately supplied installable APK uses a dedicated build certificate. A different signing certificate requires uninstalling first, which erases local app data including playlists. For long-term independent builds, sign your own copy before creating a large personal library.
+## Releases
+
+GitHub Actions runs tests, lint and both builds on every push to main, develop and release/*, and on pull requests. Pushing a tag v followed by the version in app/build.gradle (for example v1.0.0) builds a signed APK and publishes it as a GitHub release with its SHA-256. The tag must match versionName. Configure these repository secrets first: KEYSTORE_BASE64 (the keystore file, base64 encoded), KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD.
+
+Updates must be signed with the same key and carry a higher versionCode. Installing a build signed with a different key requires uninstalling first, which erases local data including playlists.
 
 ## Design
 
