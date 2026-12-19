@@ -40,7 +40,7 @@ import dev.mono.core.clock
 
 /** Title and artist, with the wording for a missing artist. */
 @Composable
-fun SongTitle(song: Song, large: Boolean = false, modifier: Modifier = Modifier) {
+fun SongTitle(song: Song, modifier: Modifier = Modifier, large: Boolean = false) {
     Column(modifier) {
         BidiText(
             song.title,
