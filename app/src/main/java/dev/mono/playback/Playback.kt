@@ -3,8 +3,11 @@ package dev.mono.playback
 import android.app.PendingIntent
 import android.content.Intent
 import android.database.sqlite.SQLiteException
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.SystemClock
 import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
@@ -31,6 +34,7 @@ import dev.mono.core.Listening
 import dev.mono.core.Queue
 import dev.mono.data.PlaybackSnapshot
 import dev.mono.data.SongRow
+import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -144,6 +148,30 @@ class Playback : MediaSessionService() {
             )
 
         override fun setShuffleModeEnabled(shuffleModeEnabled: Boolean) = Unit
+
+        // Some launchers colour the media card from its artwork and fall back to a pale tint under
+        // white text when there is none, so a song without art still gets a dark cover.
+        override fun getMediaMetadata(): MediaMetadata =
+            super.getMediaMetadata()
+                .buildUpon()
+                .setArtworkData(placeholder, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                .build()
+    }
+
+    private val placeholder: ByteArray by lazy {
+        val size = 256
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(0xFF1C1B1F.toInt())
+        ContextCompat.getDrawable(this, R.drawable.ic_notification)?.let {
+            val inset = size / 4
+            it.setTint(0xFF8A8A8E.toInt())
+            it.setBounds(inset, inset, size - inset, size - inset)
+            it.draw(canvas)
+        }
+        ByteArrayOutputStream()
+            .also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            .toByteArray()
     }
 
     private fun step(delta: Int) {
