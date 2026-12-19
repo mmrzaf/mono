@@ -12,7 +12,8 @@ launch() {
   adb shell am start -W -n "$activity" > "$out/start-$1.txt"
   sleep 8
   adb exec-out screencap -p > "$out/$1.png"
-  adb shell dumpsys activity activities | grep -q "topResumedActivity.*$package" \
+  adb shell dumpsys activity activities > "$out/activities-$1.txt"
+  grep -Eq "(topResumedActivity|mResumedActivity).*$package" "$out/activities-$1.txt" \
     || { echo "$package is not in the foreground ($1)"; exit 1; }
 }
 
