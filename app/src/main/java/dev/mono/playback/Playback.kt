@@ -147,7 +147,8 @@ class Playback : MediaSessionService() {
     }
 
     private fun step(delta: Int) {
-        if (player.mediaItemCount == 0) return
+        // Previous never restarts the song, so a lone song has nowhere to go back to.
+        if (player.mediaItemCount == 0 || (delta < 0 && player.mediaItemCount == 1)) return
         failed.clear()
         player.seekToDefaultPosition(
             Queue.step(player.currentMediaItemIndex, player.mediaItemCount, delta)
