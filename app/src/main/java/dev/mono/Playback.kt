@@ -264,4 +264,84 @@ class Playback : MediaSessionService(), Player.Listener {
         batch = false
         publish()
     }
+
+    fun start(songs: List<Song>, id: Long? = null, random: Boolean = false) {
+        if (songs.isEmpty() || !ready) return
+        if (!random) replace(songs, id, true) else shuffled(songs, false)
+    }
+
+    fun shuffle() = shuffled(queue, true)
+
+    private fun shuffled(songs: List<Song>, preserve: Boolean) {
+        if (songs.isEmpty()) return
+        val expected = ++revision
+        val anchor = if (preserve) current() else null
+        val history = recent.toList().takeLast(min(24, songs.size / 4))
+        shuffleJob?.cancel()
+        shuffleJob =
+            scope.launch {
+                val order =
+                    withContext(Dispatchers.Default) {
+                        val map = songs.associateBy { it.id }
+                        Order.shuffle(map.keys.toList(), anchor, history).map(map::getValue)
+                    }
+                if (expected != revision || preserve && current() != anchor) return@launch
+                if (preserve) reorder(order) else replace(order, null, true)
+            }
+    }
+
+    fun insert(songs: List<Song>) {
+        if (songs.isEmpty()) return
+        val byId = (queue + songs).associateBy { it.id }
+        reorder(Order.next(ids(), current(), songs.map { it.id }).map(byId::getValue))
+    }
+
+    fun remove(chosen: Set<Long>) = reorder(queue.filterNot { it.id in chosen })
+
+    fun move(chosen: Set<Long>, delta: Int) {
+        val map = queue.associateBy { it.id }
+        reorder(Order.move(ids(), chosen, delta).map(map::getValue))
+    }
+
+    fun jump(id: Long) {
+        val i = queue.indexOfFirst { it.id == id }
+        if (i < 0) return
+        revision++
+        player.seekToDefaultPosition(i)
+        resume()
+    }
+
+    fun step(delta: Int) {
+        if (queue.isEmpty()) return
+        revision++
+        player.seekToDefaultPosition(
+            (player.currentMediaItemIndex + delta + queue.size) % queue.size
+        )
+    }
+
+    fun seek(ms: Long) = player.seekTo(ms)
+
+    private fun resume() {
+        failed.clear()
+        player.prepare()
+        player.play()
+    }
+
+    fun toggle() {
+        if (player.playWhenReady) player.pause() else resume()
+    }
+
+    fun loop() {
+        player.repeatMode = if (state.value.loop) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_ONE
+    }
+
+    override fun onDestroy() {
+        publish()
+        writes.close()
+        scope.cancel()
+        player.removeListener(this)
+        session.release()
+        player.release()
+        super.onDestroy()
+    }
 }
