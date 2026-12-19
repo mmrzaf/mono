@@ -1,0 +1,65 @@
+package dev.mono
+
+import kotlin.random.Random
+import org.junit.Assert.*
+import org.junit.Test
+
+class OrderTest {
+    @Test
+    fun insertMovesExistingAndPreservesCurrent() {
+        assertEquals(
+            listOf(1L, 2L, 4L, 5L, 3L),
+            Order.next(listOf(1L, 2L, 3L, 4L), 2L, listOf(4L, 5L, 2L, 5L)),
+        )
+        assertEquals(listOf(5L, 2L), Order.next(emptyList(), null, listOf(5L, 2L, 5L)))
+    }
+
+    @Test
+    fun noImmediateReplays() {
+        val history = (1L..20).toList()
+        repeat(50) {
+            val result = Order.shuffle((1L..50).toList(), 5L, history, Random(it))
+            assertEquals(5L, result.first())
+            assertTrue(result.drop(1).take(8).none { it in history })
+        }
+    }
+
+    @Test
+    fun stress() {
+        for (size in listOf(0, 1, 2, 10000, 50000)) {
+            val input = (1L..size.toLong()).toList()
+            val active = input.lastOrNull()
+            val expected = input.toSet()
+            repeat(100) {
+                val result = Order.shuffle(input, active, input.take(24), Random(it))
+                assertEquals(size, result.size)
+                assertEquals(expected, result.toSet())
+                assertEquals(active, result.firstOrNull())
+                if (size > 0) assertEquals(active, Order.centered(result, active)[size / 2])
+            }
+        }
+    }
+
+    @Test
+    fun batchMovePreservesInternalOrder() {
+        val original = (1L..5).toList()
+        val chosen = setOf(2L, 3L)
+        val moved = Order.move(original, chosen, 1)
+        assertEquals(listOf(1L, 4L, 2L, 3L, 5L), moved)
+        assertEquals(original, Order.move(moved, chosen, -1))
+    }
+
+    @Test
+    fun randomEdits() {
+        val rng = Random(10)
+        var q = listOf<Long>()
+        repeat(5000) {
+            val active = q.randomOrNull(rng)
+            val chosen = List(8) { rng.nextLong(100) }
+            val inserted = Order.next(q, active, chosen)
+            assertEquals(q.toSet() + chosen, inserted.toSet())
+            assertEquals(inserted.size, inserted.distinct().size)
+            q = inserted.filterNot { rng.nextInt(20) == 0 }
+        }
+    }
+}
