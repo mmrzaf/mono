@@ -20,10 +20,10 @@ Download the latest APK from the [Releases](../../releases) page and verify it a
 
 ## Use
 
-1. Open Mono, choose a music folder with the system picker, then tap Scan folder. More → Settings lets you add folders or change the minimum song length (30 seconds by default) before scanning.
+1. Open Mono and choose a music folder with the system picker. Mono scans it right away. More → Settings lets you add or forget folders, restore lost access and change the minimum song length (30 seconds by default).
 2. Tap a song to play the list you are looking at, or use the shuffle button to play it in random order.
-3. Tap the title at the bottom to open the full player. Drag the thin line in the mini player, or the slider in the full player, to seek.
-4. Use the two chips at the top to change grouping and sort order. In ascending Saved order inside a playlist, selected songs can be moved up and down.
+3. Tap the title at the bottom to open the full player. Drag the thin line in the mini player, or the seek bar in the full player, to seek.
+4. Use the two text buttons at the top to change grouping and sort order. In ascending Saved order inside a playlist, selected songs can be moved up and down.
 5. Rescan from More after you change your files.
 
 Removing a song from a playlist never touches the file. Deleting files from a selection is permanent and asks first.
