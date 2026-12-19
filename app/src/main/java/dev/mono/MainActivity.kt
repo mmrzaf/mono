@@ -770,3 +770,19 @@ fun Home(app: Mono, service: Playback, now: Now, cfg: Preferences) {
         }
     }
 }
+
+private fun LongArray.mapNotNullLong(index: Map<Long, Song>) = asList().mapNotNull(index::get)
+
+@Composable
+fun Confirm(message: String, cancel: () -> Unit, confirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = cancel,
+        text = { Text(message) },
+        confirmButton = {
+            TextButton(onClick = confirm) {
+                Text("Delete", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = cancel) { Text("Cancel") } },
+    )
+}
