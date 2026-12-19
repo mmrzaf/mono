@@ -2,10 +2,14 @@ package dev.mono.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,6 +30,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,6 +50,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.mono.R
@@ -52,6 +58,11 @@ import dev.mono.core.Song
 import dev.mono.core.clock
 import dev.mono.playback.PlayerClient
 import kotlinx.coroutines.launch
+
+/** Height the title, controls and a few queue rows need; the artwork gets the rest. */
+private val CONTROLS_AND_QUEUE = 460.dp
+private val MAX_ART = 280.dp
+private val MIN_ART = 96.dp
 
 @Composable
 fun PlayerScreen(
@@ -86,63 +97,74 @@ fun PlayerScreen(
         if (following && index >= 0) list.center(index)
     }
 
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.fillMaxWidth().padding(vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconAction(
-                Icons.Rounded.KeyboardArrowDown,
-                stringResource(R.string.collapse_player),
-                onClick = onClose,
-            )
-            Cover(song, 72.dp)
-            SongTitle(song, large = true, modifier = Modifier.weight(1f).padding(start = 12.dp))
-            RepeatToggle(now.repeatOne) { player.setRepeatOne(!now.repeatOne) }
-            OverflowMenu(
-                listOf(MenuEntry(stringResource(R.string.save_queue_as_playlist)) { naming = true })
-            )
-        }
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            SeekSlider(song, player)
-            Transport(now.playing, player, large = true)
-        }
-        HorizontalDivider(
-            Modifier.padding(top = 12.dp),
-            color = MaterialTheme.colorScheme.outlineVariant,
-        )
-        QueueHeader(
-            chosen = chosen,
-            canShuffle = now.queue.size > 1,
-            locate = !visible,
-            onLocate = {
-                scope.launch {
-                    queue
-                        .indexOfFirst { it.id == song.id }
-                        .takeIf { it >= 0 }
-                        ?.let { list.center(it) }
-                }
-            },
-            player = player,
-            clear = { chosen = emptySet() },
-        )
-        LazyColumn(Modifier.weight(1f), state = list) {
-            items(now.queue, key = { it.id }) { entry ->
-                val toggle = {
-                    chosen = if (entry.id in chosen) chosen - entry.id else chosen + entry.id
-                }
-                SongRow(
-                    song = entry,
-                    height = rowHeight,
-                    current = entry.id == song.id,
-                    picking = chosen.isNotEmpty(),
-                    selected = entry.id in chosen,
-                    onClick = { if (chosen.isEmpty()) player.jump(entry.id) else toggle() },
-                    onLongClick = toggle,
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // The artwork takes whatever height the controls and a few queue rows leave over.
+        val art =
+            (maxHeight - CONTROLS_AND_QUEUE).coerceAtMost(MAX_ART).coerceAtMost(maxWidth - 64.dp)
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                IconAction(
+                    Icons.Rounded.KeyboardArrowDown,
+                    stringResource(R.string.collapse_player),
+                    onClick = onClose,
                 )
+                Spacer(Modifier.weight(1f))
+                OverflowMenu(
+                    listOf(
+                        MenuEntry(stringResource(R.string.save_queue_as_playlist)) { naming = true }
+                    )
+                )
+            }
+            if (art >= MIN_ART)
+                Cover(song, art, Modifier.align(Alignment.CenterHorizontally), corner = 24.dp)
+            Row(
+                Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SongTitle(song, large = true, modifier = Modifier.weight(1f))
+                RepeatToggle(now.repeatOne) { player.setRepeatOne(!now.repeatOne) }
+            }
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                SeekSlider(song, player)
+                Transport(now.playing, player, large = true)
+            }
+            HorizontalDivider(
+                Modifier.padding(top = 12.dp),
+                color = MaterialTheme.colorScheme.outlineVariant,
+            )
+            QueueHeader(
+                chosen = chosen,
+                canShuffle = now.queue.size > 1,
+                locate = !visible,
+                onLocate = {
+                    scope.launch {
+                        queue
+                            .indexOfFirst { it.id == song.id }
+                            .takeIf { it >= 0 }
+                            ?.let { list.center(it) }
+                    }
+                },
+                player = player,
+                clear = { chosen = emptySet() },
+            )
+            LazyColumn(Modifier.weight(1f), state = list) {
+                items(now.queue, key = { it.id }) { entry ->
+                    val toggle = {
+                        chosen = if (entry.id in chosen) chosen - entry.id else chosen + entry.id
+                    }
+                    SongRow(
+                        song = entry,
+                        height = rowHeight,
+                        current = entry.id == song.id,
+                        picking = chosen.isNotEmpty(),
+                        selected = entry.id in chosen,
+                        onClick = { if (chosen.isEmpty()) player.jump(entry.id) else toggle() },
+                        onLongClick = toggle,
+                    )
+                }
             }
         }
     }
@@ -183,10 +205,13 @@ private fun SeekSlider(song: Song, player: PlayerClient) {
     val duration = song.duration.coerceAtLeast(1)
     val ratio = drag ?: (position.longValue.toFloat() / duration).coerceIn(0f, 1f)
     val label = stringResource(R.string.seek)
+    val interaction = remember { MutableInteractionSource() }
     Slider(
         ratio,
         { drag = it },
         Modifier.semantics { contentDescription = label },
+        thumb = { SliderDefaults.Thumb(interaction, thumbSize = DpSize(14.dp, 14.dp)) },
+        track = { SliderDefaults.Track(it, drawStopIndicator = null, thumbTrackGapSize = 0.dp) },
         onValueChangeFinished = {
             drag?.let {
                 player.seek((it * duration).toLong())
