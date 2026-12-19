@@ -115,8 +115,6 @@ class LibraryViewModel(
         }
     }
 
-    // Navigation
-
     fun setGrouping(grouping: Grouping) {
         opened.value = null
         closeSearch()
@@ -147,8 +145,6 @@ class LibraryViewModel(
         searching.value = Search()
     }
 
-    // Scroll position: remembered per list for Back, and for the resting list across launches.
-
     fun scrollIndex(viewKey: String, page: Page): Int {
         scrolled[viewKey]?.let {
             return it
@@ -168,8 +164,6 @@ class LibraryViewModel(
 
     /** The list the library opens to: the saved grouping at its top level, not searching. */
     private fun Page.isResting() = query.opened == null && query.term.isEmpty() && !query.global
-
-    // Selection
 
     fun startPicking() {
         picked.value = picked.value.copy(active = true)
@@ -191,8 +185,6 @@ class LibraryViewModel(
 
     fun selectedSongs(): List<Song> = picked.value.selection.ids.mapNotNull(index.value::get)
 
-    // Playback. These are the only places browsing reaches the player.
-
     fun play(page: Page, song: Song) = player.play(page.songs.map { it.id }, song.id)
 
     fun shuffle(page: Page) = player.play(page.songs.map { it.id }, shuffle = true)
@@ -210,8 +202,6 @@ class LibraryViewModel(
         player.playNext(ids)
         clearSelection()
     }
-
-    // Playlists
 
     fun nameTaken(name: String, except: Long?) =
         playlists.value.any {
@@ -274,8 +264,6 @@ class LibraryViewModel(
         }
     }
 
-    // Files and folders
-
     fun deleteSelected() {
         val songs = selectedSongs()
         clearSelection()
@@ -320,8 +308,6 @@ class LibraryViewModel(
     fun removeFolder(root: Root) {
         viewModelScope.launch { library.removeRoot(root) }
     }
-
-    // Settings
 
     fun setTheme(value: ThemeMode) = launch { store.setTheme(value) }
 
