@@ -62,4 +62,39 @@ class OrderTest {
             q = inserted.filterNot { rng.nextInt(20) == 0 }
         }
     }
+
+    private val songs =
+        listOf(
+            Song(1, "a", "a", "a.mp3", "Test", "B", "River", "Dawn", 2, 55000, 1, 1, 1),
+            Song(2, "b", "b", "b.mp3", "Test", "A", "River", "Dawn", 1, 76000, 1, 1, 2),
+            Song(3, "c", "c", "c.mp3", "Else", "نور", "Night", "Other", 1, 60000, 1, 1, 3),
+        )
+
+    @Test
+    fun searchScopeAndOrder() {
+        fun find(term: String, global: Boolean) =
+            browse(songs, emptyList(), "Artist", "River", "Title", false, term, global).songs.map {
+                it.id
+            }
+        assertEquals(listOf(2L, 1L), find("", false))
+        assertTrue(find("نور", false).isEmpty())
+        assertEquals(listOf(3L), find("نور", true))
+        assertEquals(listOf(2L), find("B.MP3", false))
+    }
+
+    @Test
+    fun playlistOrder() {
+        val result =
+            browse(
+                songs,
+                listOf(Mix("m", "Night", "3,2,9,1")),
+                "Playlist",
+                "m",
+                "Saved order",
+                false,
+                "",
+                false,
+            )
+        assertEquals(listOf(3L, 2L, 1L), result.songs.map { it.id })
+    }
 }
