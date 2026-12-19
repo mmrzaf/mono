@@ -193,3 +193,43 @@ fun Seek(service: Playback, song: Song, mini: Boolean) {
         }
     }
 }
+
+@Composable
+fun Cover(song: Song) {
+    val app = LocalContext.current.applicationContext
+    val image by
+        produceState<ImageBitmap?>(null, song.uri, song.modified) {
+            value = null
+            value =
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                            val bytes =
+                                MediaMetadataRetriever().use {
+                                    it.setDataSource(app, song.uri.toUri())
+                                    it.embeddedPicture
+                                } ?: return@runCatching null
+                            val opt = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opt)
+                            opt.inJustDecodeBounds = false
+                            while (maxOf(opt.outWidth, opt.outHeight) / opt.inSampleSize > 512) opt
+                                .inSampleSize *= 2
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opt)
+                                ?.asImageBitmap()
+                        }
+                        .getOrNull()
+                }
+        }
+    Box(
+        Modifier.size(68.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(LocalContentColor.current.copy(alpha = .1f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        image?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            ?: Icon(
+                Icons.Rounded.MusicNote,
+                null,
+                tint = LocalContentColor.current.copy(alpha = .45f),
+            )
+    }
+}
