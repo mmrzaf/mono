@@ -233,3 +233,92 @@ fun Cover(song: Song) {
             )
     }
 }
+
+@Composable
+fun PlayerScreen(service: Playback, now: Now, height: Dp, close: () -> Unit, save: () -> Unit) {
+    val song = now.song ?: return
+    var chosen by remember { mutableStateOf(emptySet<Long>()) }
+    BackHandler { if (chosen.isEmpty()) close() else chosen = emptySet() }
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val rows =
+        remember(now.songs) {
+            val byId = now.songs.associateBy { it.id }
+            Order.centered(byId.keys.toList(), song.id).map(byId::getValue)
+        }
+    val at = remember(rows, song.id) { rows.indexOfFirst { it.id == song.id }.coerceAtLeast(0) }
+    val visible by
+        remember(at) { derivedStateOf { list.layoutInfo.visibleItemsInfo.any { it.index == at } } }
+    suspend fun locate() {
+        val info = list.layoutInfo
+        val row = info.visibleItemsInfo.firstOrNull()?.size ?: 0
+        list.scrollToItem(at, -((info.viewportSize.height - row) / 2).coerceAtLeast(0))
+    }
+    LaunchedEffect(rows) {
+        withFrameNanos {}
+        locate()
+    }
+    Column {
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Tool(Icons.Rounded.KeyboardArrowDown, "Collapse", run = close)
+            Cover(song)
+            Box(Modifier.weight(1f).padding(start = 10.dp)) { Title(song, true) }
+            Tool(
+                Icons.Rounded.RepeatOne,
+                if (now.loop) "Turn off repeat" else "Repeat song",
+                if (now.loop) MaterialTheme.colorScheme.primary
+                else LocalContentColor.current.copy(alpha = .55f),
+            ) {
+                service.loop()
+            }
+            Options("", listOf("Save queue as playlist")) { save() }
+        }
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Seek(service, song, false)
+            Transport(service, now, true)
+        }
+        HorizontalDivider(Modifier.padding(top = 10.dp))
+        Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (chosen.isEmpty()) {
+                Text(
+                    "Queue",
+                    Modifier.weight(1f).padding(start = 6.dp),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                )
+                if (!visible)
+                    Tool(Icons.Rounded.MyLocation, "Locate song") { scope.launch { locate() } }
+                Tool(Icons.Rounded.Shuffle, "Shuffle queue") { service.shuffle() }
+            } else {
+                Tool(Icons.Rounded.Close, "Cancel") { chosen = emptySet() }
+                Text("${chosen.size}", Modifier.weight(1f))
+                Tool(Icons.Rounded.ArrowUpward, "Move up") { service.move(chosen, -1) }
+                Tool(Icons.Rounded.ArrowDownward, "Move down") { service.move(chosen, 1) }
+                Tool(Icons.Rounded.RemoveCircleOutline, "Remove from queue") {
+                    service.remove(chosen)
+                    chosen = emptySet()
+                }
+            }
+        }
+        LazyColumn(Modifier.weight(1f), state = list) {
+            items(rows, key = { it.id }) { row ->
+                val select = { chosen = if (row.id in chosen) chosen - row.id else chosen + row.id }
+                Track(
+                    row,
+                    row.id == song.id,
+                    height,
+                    chosen.isNotEmpty(),
+                    row.id in chosen,
+                    { if (chosen.isEmpty()) service.jump(row.id) else select() },
+                    select,
+                )
+            }
+        }
+    }
+}
