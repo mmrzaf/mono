@@ -1,0 +1,132 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
+package dev.mono
+
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.util.Locale
+import kotlinx.coroutines.*
+
+fun clock(ms: Long): String {
+    val s = ms.coerceAtLeast(0) / 1000
+    return String.format(Locale.ROOT, "%d:%02d", s / 60, s % 60)
+}
+
+@Composable
+fun Marker(count: Int, size: Int, pick: () -> Unit) {
+    Tool(
+        when {
+            count == 0 -> Icons.Rounded.RadioButtonUnchecked
+            count == size -> Icons.Rounded.CheckCircle
+            else -> Icons.Rounded.RemoveCircle
+        },
+        if (count == 0) "Select" else "Selected $count of $size",
+        MaterialTheme.colorScheme.primary,
+        pick,
+    )
+}
+
+@Composable
+fun Title(song: Song, big: Boolean = false) {
+    Column {
+        Text(
+            song.title,
+            maxLines = if (big) 2 else 1,
+            overflow = TextOverflow.Ellipsis,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = if (big) 20.sp else 16.sp,
+            lineHeight = if (big) 24.sp else 20.sp,
+        )
+        Text(
+            song.artist,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            fontSize = 14.sp,
+            lineHeight = 18.sp,
+            color = LocalContentColor.current.copy(alpha = .78f),
+        )
+    }
+}
+
+@Composable
+fun Track(
+    song: Song,
+    current: Boolean,
+    height: Dp,
+    selecting: Boolean,
+    selected: Boolean,
+    tap: () -> Unit,
+    hold: () -> Unit,
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    Row(
+        Modifier.fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .heightIn(min = height)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (current) primary.copy(alpha = .22f) else Color.Transparent)
+            .combinedClickable(onClick = tap, onLongClick = hold)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (selecting) Marker(if (selected) 1 else 0, 1, tap)
+        else if (current)
+            Icon(
+                Icons.Rounded.Equalizer,
+                "Current song",
+                Modifier.padding(end = 10.dp).size(18.dp),
+                tint = primary,
+            )
+        Box(Modifier.weight(1f)) { Title(song) }
+        Text(clock(song.duration), Modifier.padding(start = 8.dp), fontSize = 14.sp)
+    }
+}
+
+@Composable
+private fun Transport(service: Playback, now: Now, large: Boolean) {
+    val play = if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(if (large) 22.dp else 0.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Tool(Icons.Rounded.SkipPrevious, "Previous") { service.step(-1) }
+        IconButton(
+            onClick = service::toggle,
+            modifier =
+                if (large)
+                    Modifier.size(60.dp).background(MaterialTheme.colorScheme.primary, CircleShape)
+                else Modifier,
+        ) {
+            Icon(
+                play,
+                if (now.playing) "Pause" else "Play",
+                Modifier.size(if (large) 36.dp else 28.dp),
+                tint =
+                    if (large) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.primary,
+            )
+        }
+        Tool(Icons.Rounded.SkipNext, "Next") { service.step(1) }
+    }
+}
