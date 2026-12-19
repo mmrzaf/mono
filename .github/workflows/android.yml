@@ -83,6 +83,11 @@ jobs:
           test "$bytes" -lt 15000000
       - name: Report the build
         run: python3 .github/summary.py build app/build/outputs/apk >> "$GITHUB_STEP_SUMMARY"
+      - name: Check the app asks for no network permission
+        run: |
+          permissions=$("$ANDROID_HOME/build-tools/35.0.0/aapt2" dump permissions app/build/outputs/apk/release/app-release-unsigned.apk)
+          echo "$permissions"
+          ! echo "$permissions" | grep -q "android.permission.INTERNET"
       - name: Check the exported Room schema is committed
         run: git status --porcelain --untracked-files=all -- app/schemas | tee /dev/stderr | (! grep .)
       - uses: actions/upload-artifact@v4
