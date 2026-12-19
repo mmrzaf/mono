@@ -34,6 +34,9 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew testDebugUnitTest
+      - name: Summarise the tests
+        if: always()
+        run: python3 .github/summary.py tests app/build/test-results/testDebugUnitTest >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -52,6 +55,9 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew lintDebug
+      - name: Summarise lint
+        if: always()
+        run: python3 .github/summary.py lint app/build/reports/lint-results-debug.xml >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -75,6 +81,8 @@ jobs:
           bytes=$(stat -c %s app/build/outputs/apk/release/app-release-unsigned.apk)
           echo "release apk: $bytes bytes"
           test "$bytes" -lt 15000000
+      - name: Report the build
+        run: python3 .github/summary.py build app/build/outputs/apk >> "$GITHUB_STEP_SUMMARY"
       - name: Check the exported Room schema is committed
         run: git status --porcelain --untracked-files=all -- app/schemas | tee /dev/stderr | (! grep .)
       - uses: actions/upload-artifact@v4
