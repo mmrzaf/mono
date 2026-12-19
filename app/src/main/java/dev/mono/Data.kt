@@ -3,6 +3,7 @@ package dev.mono
 import android.app.Application
 import android.content.Context
 import android.media.MediaMetadataRetriever
+import android.util.Log
 import android.provider.DocumentsContract as Docs
 import android.provider.DocumentsContract.Document as Doc
 import androidx.core.net.toUri
@@ -221,6 +222,7 @@ class Mono : Application() {
                         if (unreadable > 0) " · $unreadable unreadable" else ""
                 )
             } catch (e: Exception) {
+                Log.w("Mono", "Scan failed", e)
                 notice.emit("Scan failed. Check folder access. Previous index kept.")
             } finally {
                 status.value = null
