@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -143,7 +144,7 @@ private fun Screens(
 
 @Composable
 private fun SystemBars(dark: Boolean) {
-    val activity = LocalContext.current as ComponentActivity
+    val activity = LocalActivity.current as ComponentActivity
     LaunchedEffect(dark) {
         val style =
             if (dark) SystemBarStyle.dark(AndroidColor.TRANSPARENT)
