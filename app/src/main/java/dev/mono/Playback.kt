@@ -7,6 +7,7 @@ import android.os.IBinder
 import android.os.SystemClock
 import androidx.media3.common.*
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import kotlin.math.min
@@ -91,6 +92,11 @@ class Playback : MediaSessionService(), Player.Listener {
                     if (enabled) shuffle()
                 }
             }
+        setMediaNotificationProvider(
+            DefaultMediaNotificationProvider.Builder(this).build().apply {
+                setSmallIcon(R.drawable.ic_notification)
+            }
+        )
         session = MediaSession.Builder(this, transport).setSessionActivity(activity).build()
         addSession(session)
         val storage = app
