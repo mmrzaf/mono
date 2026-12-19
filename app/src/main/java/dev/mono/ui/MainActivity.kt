@@ -118,6 +118,7 @@ private fun Screens(
     var screen by rememberSaveable { mutableStateOf(Screen.Library) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     val song = now.song
+    val playlists by playerModel.playlists.collectAsStateWithLifecycle()
     when {
         screen == Screen.Settings -> SettingsScreen(library, settings) { screen = Screen.Library }
         expanded && song != null ->
@@ -126,8 +127,10 @@ private fun Screens(
                 song = song,
                 player = player,
                 rowHeight = settings.density.rowDp,
+                playlists = playlists,
                 nameTaken = { library.nameTaken(it, null) },
-                onSaveQueue = playerModel::saveQueueAs,
+                onCreatePlaylist = playerModel::createPlaylist,
+                onAddToPlaylist = playerModel::addToPlaylist,
                 onClose = { expanded = false },
             )
         else ->

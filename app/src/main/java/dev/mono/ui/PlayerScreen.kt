@@ -1,7 +1,9 @@
 package dev.mono.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,7 +23,6 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
@@ -30,7 +31,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,13 +42,16 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.mono.R
+import dev.mono.core.Playlist
 import dev.mono.core.Song
 import dev.mono.core.clock
 import dev.mono.playback.PlayerClient
@@ -59,38 +62,31 @@ private val CONTROLS_AND_QUEUE = 460.dp
 private val MAX_ART = 280.dp
 private val MIN_ART = 96.dp
 
+/** The player block and the queue header come before the first queue row in the list. */
+private const val QUEUE_START = 2
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PlayerScreen(
     now: NowPlaying,
     song: Song,
     player: PlayerClient,
     rowHeight: Int,
+    playlists: List<Playlist>,
     nameTaken: (String) -> Boolean,
-    onSaveQueue: (String) -> Unit,
+    onCreatePlaylist: (String, List<Long>) -> Unit,
+    onAddToPlaylist: (Playlist, List<Long>) -> Unit,
     onClose: () -> Unit,
 ) {
     var chosen by remember { mutableStateOf(emptySet<Long>()) }
-    var naming by remember { mutableStateOf(false) }
+    var naming by remember { mutableStateOf<List<Long>?>(null) }
+    var adding by remember { mutableStateOf<List<Long>?>(null) }
     BackHandler { if (chosen.isEmpty()) onClose() else chosen = emptySet() }
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val queue by rememberUpdatedState(now.queue)
-    var previous by remember { mutableStateOf<Long?>(null) }
-    val visible by
-        remember(song.id) {
-            derivedStateOf { list.layoutInfo.visibleItemsInfo.any { it.key == song.id } }
-        }
-
-    // Center the song when the player opens, and keep following it while the listener is following.
-    // Once the listener has scrolled away, a change of song leaves the list where it is.
-    LaunchedEffect(song.id) {
-        withFrameNanos {}
-        val following =
-            previous == null || list.layoutInfo.visibleItemsInfo.any { it.key == previous }
-        previous = song.id
-        val index = queue.indexOfFirst { it.id == song.id }
-        if (following && index >= 0) list.center(index)
-    }
+    val compact by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // The artwork takes whatever height the controls and a few queue rows leave over.
@@ -106,46 +102,49 @@ fun PlayerScreen(
                 Spacer(Modifier.weight(1f))
                 OverflowMenu(
                     listOf(
-                        MenuEntry(stringResource(R.string.save_queue_as_playlist)) { naming = true }
+                        MenuEntry(stringResource(R.string.save_queue_as_playlist)) {
+                            naming = queue.map { it.id }
+                        }
                     )
                 )
             }
-            if (art >= MIN_ART)
-                Cover(song, art, Modifier.align(Alignment.CenterHorizontally), corner = 24.dp)
-            Row(
-                Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SongTitle(song, large = true, modifier = Modifier.weight(1f))
-                RepeatToggle(now.repeatOne) { player.setRepeatOne(!now.repeatOne) }
+            if (compact) {
+                MiniPlayer(
+                    now,
+                    song,
+                    player,
+                    openLabel = stringResource(R.string.show_player),
+                    onOpen = { scope.launch { list.animateScrollToItem(0) } },
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Seek(song, player)
-                Transport(now.playing, player, large = true)
-            }
-            HorizontalDivider(
-                Modifier.padding(top = 12.dp),
-                color = MaterialTheme.colorScheme.outlineVariant,
-            )
-            QueueHeader(
-                chosen = chosen,
-                canShuffle = now.queue.size > 1,
-                locate = !visible,
-                onLocate = {
-                    scope.launch {
-                        queue
-                            .indexOfFirst { it.id == song.id }
-                            .takeIf { it >= 0 }
-                            ?.let { list.center(it) }
-                    }
-                },
-                player = player,
-                clear = { chosen = emptySet() },
-            )
             LazyColumn(Modifier.weight(1f), state = list) {
+                item(key = "player") {
+                    PlayerBlock(
+                        now = now,
+                        song = song,
+                        player = player,
+                        art = art,
+                        onShowInQueue = {
+                            scope.launch {
+                                val index = queue.indexOfFirst { it.id == song.id }
+                                if (index >= 0) list.center(QUEUE_START + index)
+                            }
+                        },
+                    )
+                }
+                stickyHeader(key = "queue") {
+                    QueueHeader(
+                        chosen = chosen,
+                        canShuffle = now.queue.size > 1,
+                        hasPlaylists = playlists.isNotEmpty(),
+                        player = player,
+                        clear = { chosen = emptySet() },
+                        onSave = { naming = queue.filter { it.id in chosen }.map { it.id } },
+                        onAdd = { adding = queue.filter { it.id in chosen }.map { it.id } },
+                        onShare = { share(context, queue.filter { it.id in chosen }) },
+                    )
+                }
                 items(now.queue, key = { it.id }) { entry ->
                     val toggle = {
                         chosen = if (entry.id in chosen) chosen - entry.id else chosen + entry.id
@@ -163,16 +162,73 @@ fun PlayerScreen(
             }
         }
     }
-    if (naming)
+    naming?.let { ids ->
         NameDialog(
             initial = "",
             taken = nameTaken,
             onSave = {
-                onSaveQueue(it)
-                naming = false
+                onCreatePlaylist(it, ids)
+                chosen = emptySet()
+                naming = null
             },
-            onDismiss = { naming = false },
+            onDismiss = { naming = null },
         )
+    }
+    adding?.let { ids ->
+        PlaylistPicker(
+            playlists,
+            onPick = {
+                onAddToPlaylist(it, ids)
+                chosen = emptySet()
+                adding = null
+            },
+            onNew = {
+                adding = null
+                naming = ids
+            },
+            onDismiss = { adding = null },
+        )
+    }
+}
+
+@Composable
+private fun PlayerBlock(
+    now: NowPlaying,
+    song: Song,
+    player: PlayerClient,
+    art: Dp,
+    onShowInQueue: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (art >= MIN_ART) Cover(song, art, corner = 24.dp)
+        Row(
+            Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SongTitle(
+                song,
+                large = true,
+                modifier =
+                    Modifier.weight(1f)
+                        .clickable(
+                            onClickLabel = stringResource(R.string.show_in_queue),
+                            onClick = onShowInQueue,
+                        ),
+            )
+            RepeatToggle(now.repeatOne) { player.setRepeatOne(!now.repeatOne) }
+        }
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Seek(song, player)
+            Transport(now.playing, player, large = true)
+        }
+        HorizontalDivider(
+            Modifier.padding(top = 12.dp),
+            color = MaterialTheme.colorScheme.outlineVariant,
+        )
+    }
 }
 
 @Composable
@@ -207,12 +263,19 @@ private fun Seek(song: Song, player: PlayerClient) {
 private fun QueueHeader(
     chosen: Set<Long>,
     canShuffle: Boolean,
-    locate: Boolean,
-    onLocate: () -> Unit,
+    hasPlaylists: Boolean,
     player: PlayerClient,
     clear: () -> Unit,
+    onSave: () -> Unit,
+    onAdd: () -> Unit,
+    onShare: () -> Unit,
 ) {
-    Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         if (chosen.isEmpty()) {
             Text(
                 stringResource(R.string.queue),
@@ -220,12 +283,6 @@ private fun QueueHeader(
                 fontWeight = FontWeight.Bold,
                 fontSize = 18.sp,
             )
-            if (locate)
-                IconAction(
-                    Icons.Rounded.MyLocation,
-                    stringResource(R.string.locate_song),
-                    onClick = onLocate,
-                )
             IconAction(
                 Icons.Rounded.Shuffle,
                 stringResource(R.string.shuffle_queue),
@@ -248,12 +305,24 @@ private fun QueueHeader(
                 player.remove(chosen)
                 clear()
             }
+            OverflowMenu(
+                buildList {
+                    add(MenuEntry(stringResource(R.string.save_as_playlist), onClick = onSave))
+                    if (hasPlaylists)
+                        add(MenuEntry(stringResource(R.string.add_to_playlist), onClick = onAdd))
+                    add(MenuEntry(stringResource(R.string.share), onClick = onShare))
+                }
+            )
         }
     }
 }
 
+/** Scrolls the row to the middle of the list, once more after the compact bar changed its size. */
 private suspend fun LazyListState.center(index: Int) {
-    val info = layoutInfo
-    val row = info.visibleItemsInfo.firstOrNull()?.size ?: 0
-    scrollToItem(index, -((info.viewportSize.height - row) / 2).coerceAtLeast(0))
+    repeat(2) {
+        val info = layoutInfo
+        val row = info.visibleItemsInfo.lastOrNull()?.size ?: 0
+        scrollToItem(index, -((info.viewportSize.height - row) / 2).coerceAtLeast(0))
+        withFrameNanos {}
+    }
 }

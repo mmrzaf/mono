@@ -88,7 +88,8 @@
     <string name="on">On</string>
     <string name="off">Off</string>
     <string name="queue">Queue</string>
-    <string name="locate_song">Locate current song</string>
+    <string name="show_in_queue">Show in queue</string>
+    <string name="show_player">Show player</string>
     <string name="shuffle_queue">Shuffle queue</string>
     <string name="remove_from_queue">Remove from queue</string>
     <string name="save_queue_as_playlist">Save queue as playlist</string>
