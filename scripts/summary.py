@@ -43,4 +43,7 @@ def build(directory):
 
 
 if __name__ == "__main__":
-    {"tests": tests, "lint": lint, "build": build}[sys.argv[1]](sys.argv[2])
+    kind, path = sys.argv[1:3]
+    # A failed build leaves nothing to summarise, and the failure itself is already reported.
+    if glob.glob(path):
+        {"tests": tests, "lint": lint, "build": build}[kind](path)
