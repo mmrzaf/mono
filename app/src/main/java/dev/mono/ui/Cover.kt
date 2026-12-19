@@ -41,7 +41,7 @@ private const val MAX_EDGE = 512
  * loaded.
  */
 @Composable
-fun Cover(song: Song, size: Dp, modifier: Modifier = Modifier) {
+fun Cover(song: Song, size: Dp, modifier: Modifier = Modifier, corner: Dp = 8.dp) {
     val context = LocalContext.current.applicationContext
     val art by
         produceState<Art?>(cache[song.id], song.id, song.uri) {
@@ -49,7 +49,7 @@ fun Cover(song: Song, size: Dp, modifier: Modifier = Modifier) {
         }
     val tint = MaterialTheme.colorScheme.onSurface
     Box(
-        modifier.size(size).clip(RoundedCornerShape(8.dp)).background(tint.copy(alpha = .08f)),
+        modifier.size(size).clip(RoundedCornerShape(corner)).background(tint.copy(alpha = .08f)),
         contentAlignment = Alignment.Center,
     ) {
         art?.image?.let {
