@@ -160,3 +160,72 @@ fun Options(value: String, labels: List<String>, onPick: (String) -> Unit) {
         }
     }
 }
+
+@Composable
+fun Config(
+    app: Mono,
+    prefs: Preferences,
+    roots: List<String>,
+    add: () -> Unit,
+    scan: () -> Unit,
+    close: () -> Unit,
+) {
+    BackHandler { close() }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Tool(Icons.Rounded.Close, "Close settings", run = close)
+            Text("Settings", style = MaterialTheme.typography.titleLarge)
+        }
+        Text("Music folders", Modifier.padding(12.dp), color = MaterialTheme.colorScheme.primary)
+        roots.forEach { root ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    DocumentsContract.getTreeDocumentId(root.toUri()),
+                    Modifier.weight(1f).padding(start = 12.dp),
+                )
+                Tool(Icons.Rounded.RemoveCircleOutline, "Forget folder") {
+                    app.pref("roots", (roots - root).joinToString("\n"))
+                    runCatching {
+                        app.contentResolver.releasePersistableUriPermission(
+                            root.toUri(),
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                        )
+                    }
+                }
+            }
+        }
+        Row {
+            TextButton(onClick = add) { Text("Add folder") }
+            TextButton(onClick = scan, enabled = roots.isNotEmpty()) { Text("Rescan") }
+        }
+        Text(
+            "Changes apply on the next manual scan.",
+            Modifier.padding(12.dp),
+            style = MaterialTheme.typography.bodySmall,
+        )
+        listOf(
+                "Minimum seconds" to listOf("30", "0", "10", "60", "90", "120"),
+                "Theme" to listOf("System", "Light", "Dark"),
+                "Dark background" to listOf("Charcoal", "Black"),
+                "Accent" to listOf("Lavender", "System", "Mono"),
+                "Density" to listOf("Normal", "Compact", "Comfortable"),
+            )
+            .forEach { (key, values) ->
+                Row(
+                    Modifier.padding(start = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(key, Modifier.weight(1f))
+                    Options(prefs.value(key, values.first()), values) { app.pref(key, it) }
+                }
+            }
+        Text(
+            "Mono 1.0.0  ·  Offline MP3 player",
+            Modifier.padding(12.dp),
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
