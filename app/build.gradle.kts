@@ -18,9 +18,15 @@ android {
         applicationId = "dev.mono.offline"
         minSdk = 30
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
     }
+
+    // The app ships English only, so the translations bundled in AndroidX libraries are dead
+    // weight.
+    androidResources { localeFilters += "en" }
+
+    dependenciesInfo { includeInApk = false }
 
     buildFeatures {
         compose = true

@@ -1,7 +1,5 @@
 package dev.mono.ui
 
-import android.content.Context
-import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -45,13 +43,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.mono.R
 import dev.mono.core.Grouping
 import dev.mono.core.Page
 import dev.mono.core.Playlist
-import dev.mono.core.Song
 import dev.mono.core.Sort
 import dev.mono.core.SortOrder
 import dev.mono.data.ScanState
@@ -530,17 +526,4 @@ private fun LibraryList(
                 }
         }
     }
-}
-
-private fun share(context: Context, songs: List<Song>) {
-    if (songs.isEmpty()) return
-    val streams = ArrayList(songs.map { it.uri.toUri() })
-    val send =
-        Intent(if (streams.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
-            type = "audio/mpeg"
-            if (streams.size == 1) putExtra(Intent.EXTRA_STREAM, streams.first())
-            else putParcelableArrayListExtra(Intent.EXTRA_STREAM, streams)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-    context.startActivity(Intent.createChooser(send, null))
 }

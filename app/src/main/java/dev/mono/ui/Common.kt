@@ -1,5 +1,7 @@
 package dev.mono.ui
 
+import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
@@ -35,7 +37,9 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
 import dev.mono.R
+import dev.mono.core.Song
 
 @Composable
 fun IconAction(
@@ -165,3 +169,17 @@ fun <T> ValueButton(
 @Composable
 fun plural(@androidx.annotation.PluralsRes id: Int, count: Int, vararg args: Any): String =
     LocalContext.current.resources.getQuantityString(id, count, *args)
+
+/** Offers the songs' files to another app through the system chooser. */
+fun share(context: Context, songs: List<Song>) {
+    if (songs.isEmpty()) return
+    val streams = ArrayList(songs.map { it.uri.toUri() })
+    val send =
+        Intent(if (streams.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "audio/mpeg"
+            if (streams.size == 1) putExtra(Intent.EXTRA_STREAM, streams.first())
+            else putParcelableArrayListExtra(Intent.EXTRA_STREAM, streams)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    context.startActivity(Intent.createChooser(send, null))
+}

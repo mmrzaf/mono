@@ -317,6 +317,9 @@ class Playback : MediaSessionService() {
             if (order.isNotEmpty()) {
                 val position = if (saved.current in rows) saved.position else 0
                 replace(order, rows.mapValues { item(it.value) }, saved.current, false, position)
+                // Idle players expose a placeholder timeline that cannot seek; preparing loads the
+                // real one while playWhenReady stays false.
+                player.prepare()
             }
         }
         restored.complete(Unit)

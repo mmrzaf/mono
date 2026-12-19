@@ -126,7 +126,10 @@ class PlayerClient(private val context: Context) {
         it.repeatMode = if (on) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_ALL
     }
 
-    /** The playhead in milliseconds. The screens poll this only while the seek bar is visible. */
+    /**
+     * The playhead in milliseconds. The screens poll this only while the seek bar is visible and
+     * playing.
+     */
     fun position(): Long = controller?.currentPosition?.coerceAtLeast(0) ?: 0
 
     private companion object {

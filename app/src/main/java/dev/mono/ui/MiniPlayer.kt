@@ -57,16 +57,20 @@ import kotlinx.coroutines.delay
 
 private const val POLL_MS = 500L
 
-/** The playhead, refreshed only while the composable that asks for it is on screen. */
+/**
+ * The playhead. It is read when [songId] or [playing] changes and, while playing, twice a second,
+ * and only while the composable that asks for it is on screen.
+ */
 @Composable
-fun rememberPosition(player: PlayerClient): MutableLongState {
+fun rememberPosition(player: PlayerClient, playing: Boolean, songId: Long): MutableLongState {
     val position = remember { mutableLongStateOf(player.position()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(player, lifecycle) {
+    LaunchedEffect(player, lifecycle, playing, songId) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                position.longValue = player.position()
+            position.longValue = player.position()
+            while (playing) {
                 delay(POLL_MS)
+                position.longValue = player.position()
             }
         }
     }
@@ -166,8 +170,14 @@ fun SeekBar(
 }
 
 @Composable
-fun MiniPlayer(now: NowPlaying, song: Song, player: PlayerClient, onOpen: () -> Unit) {
-    val position = rememberPosition(player)
+fun MiniPlayer(
+    now: NowPlaying,
+    song: Song,
+    player: PlayerClient,
+    onOpen: () -> Unit,
+    openLabel: String = stringResource(R.string.open_player),
+) {
+    val position = rememberPosition(player, now.playing, song.id)
     Column(Modifier.fillMaxWidth()) {
         SeekBar(song, position, player)
         Row(
@@ -177,10 +187,7 @@ fun MiniPlayer(now: NowPlaying, song: Song, player: PlayerClient, onOpen: () -> 
             Row(
                 Modifier.weight(1f)
                     .heightIn(min = 52.dp)
-                    .clickable(
-                        onClickLabel = stringResource(R.string.open_player),
-                        onClick = onOpen,
-                    ),
+                    .clickable(onClickLabel = openLabel, onClick = onOpen),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Cover(song, 44.dp)
