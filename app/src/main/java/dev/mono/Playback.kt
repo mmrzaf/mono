@@ -219,4 +219,49 @@ class Playback : MediaSessionService(), Player.Listener {
             }
         }
     }
+
+    private fun replace(songs: List<Song>, id: Long?, play: Boolean, position: Long = 0) {
+        revision++
+        batch = true
+        failed.clear()
+        queue = songs.distinctBy { it.id }
+        packed = ids().pack()
+        val at = queue.indexOfFirst { it.id == id }.coerceAtLeast(0)
+        if (queue.isEmpty()) {
+            player.stop()
+            player.clearMediaItems()
+        } else {
+            player.setMediaItems(queue.map(::item), at, position)
+            if (play) {
+                player.prepare()
+                player.play()
+            } else player.pause()
+        }
+        batch = false
+        publish()
+    }
+
+    // Leave the active MediaItem in the timeline while replacing its neighbors.
+    private fun reorder(songs: List<Song>) {
+        val active = current()
+        val at = songs.indexOfFirst { it.id == active }
+        if (at < 0) {
+            val old = player.currentMediaItemIndex.coerceAtLeast(0)
+            val keep = songs.mapTo(hashSetOf()) { it.id }
+            val successor = (queue.drop(old) + queue.take(old)).firstOrNull { it.id in keep }
+            replace(songs, successor?.id, player.playWhenReady)
+            return
+        }
+        revision++
+        batch = true
+        val index = player.currentMediaItemIndex
+        player.removeMediaItems(index + 1, player.mediaItemCount)
+        player.removeMediaItems(0, index)
+        player.addMediaItems(0, songs.take(at).map(::item))
+        player.addMediaItems(songs.drop(at + 1).map(::item))
+        queue = songs
+        packed = ids().pack()
+        batch = false
+        publish()
+    }
 }
