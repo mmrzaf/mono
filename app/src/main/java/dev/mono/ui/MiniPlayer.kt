@@ -44,6 +44,9 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import dev.mono.R
 import dev.mono.core.Song
 import dev.mono.playback.PlayerClient
@@ -55,10 +58,13 @@ private const val POLL_MS = 500L
 @Composable
 fun rememberPosition(player: PlayerClient): MutableLongState {
     val position = remember { mutableLongStateOf(player.position()) }
-    LaunchedEffect(player) {
-        while (true) {
-            position.longValue = player.position()
-            delay(POLL_MS)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(player, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                position.longValue = player.position()
+                delay(POLL_MS)
+            }
         }
     }
     return position
