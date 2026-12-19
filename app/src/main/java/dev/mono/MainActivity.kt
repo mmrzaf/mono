@@ -344,6 +344,18 @@ fun Home(app: Mono, service: Playback, now: Now, cfg: Preferences) {
                     .onFailure { app.notice.tryEmit("Cannot access this folder") }
             }
         }
+    val notifications =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    // Media controls need the notification permission on Android 13+, so ask when playback begins.
+    fun play(songs: List<Song>, id: Long? = null, random: Boolean = false) {
+        if (
+            Build.VERSION.SDK_INT >= 33 &&
+                context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+        )
+            notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        service.start(songs, id, random)
+    }
     var settings by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     var search by rememberSaveable { mutableStateOf(false) }
@@ -594,7 +606,7 @@ fun Home(app: Mono, service: Playback, now: Now, cfg: Preferences) {
                     }
                     if (!selecting) {
                         Tool(Icons.Rounded.Shuffle, "Shuffle this collection") {
-                            service.start(page.songs, random = true)
+                            play(page.songs, random = true)
                         }
                         Options(
                             "",
@@ -679,7 +691,7 @@ fun Home(app: Mono, service: Playback, now: Now, cfg: Preferences) {
                                 song.id in chosen,
                                 {
                                     if (selecting) select(listOf(song))
-                                    else service.start(page.songs, song.id)
+                                    else play(page.songs, song.id)
                                 },
                                 { select(listOf(song)) },
                             )
@@ -692,7 +704,7 @@ fun Home(app: Mono, service: Playback, now: Now, cfg: Preferences) {
                             enabled = chosen.isNotEmpty(),
                             onClick = {
                                 if (label == "Play next") service.insert(selection())
-                                else service.start(selection(), random = label == "Shuffle")
+                                else play(selection(), random = label == "Shuffle")
                                 done()
                             },
                         ) {
