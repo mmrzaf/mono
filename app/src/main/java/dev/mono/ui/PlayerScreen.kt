@@ -221,7 +221,7 @@ private fun PlayerBlock(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Seek(song, player)
+            Seek(song, now.playing, player)
             Transport(now.playing, player, large = true)
         }
         HorizontalDivider(
@@ -250,8 +250,8 @@ private fun RepeatToggle(on: Boolean, onToggle: () -> Unit) {
 }
 
 @Composable
-private fun Seek(song: Song, player: PlayerClient) {
-    val position = rememberPosition(player)
+private fun Seek(song: Song, playing: Boolean, player: PlayerClient) {
+    val position = rememberPosition(player, playing, song.id)
     SeekBar(song, position, player, rail = 4.dp, thumb = 7.dp)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(clock(position.longValue), fontSize = 13.sp)
