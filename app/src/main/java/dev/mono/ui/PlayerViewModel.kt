@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import dev.mono.Message
 import dev.mono.Notices
 import dev.mono.R
+import dev.mono.core.Playlist
 import dev.mono.core.Song
 import dev.mono.data.Library
 import dev.mono.playback.PlayerClient
@@ -41,11 +42,23 @@ class PlayerViewModel(
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.Eagerly, NowPlaying())
 
-    fun saveQueueAs(name: String) {
-        val ids = now.value.queue.map { it.id }
+    val playlists: StateFlow<List<Playlist>> =
+        library.playlists.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun createPlaylist(name: String, ids: List<Long>) {
         viewModelScope.launch {
             library.createPlaylist(name, ids)
-            notices.post(Message.plural(R.plurals.playlist_saved, ids.size, ids.size, name.trim()))
+            val count = ids.distinct().size
+            notices.post(Message.plural(R.plurals.playlist_saved, count, count, name.trim()))
+        }
+    }
+
+    fun addToPlaylist(playlist: Playlist, ids: List<Long>) {
+        viewModelScope.launch {
+            library.editPlaylist(playlist.id.toLong()) { it + ids }
+            notices.post(
+                Message.plural(R.plurals.playlist_added, ids.size, ids.size, playlist.name)
+            )
         }
     }
 }
