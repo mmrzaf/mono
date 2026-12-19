@@ -133,10 +133,7 @@ fun LibraryScreen(
             }
         }
         if (picking.active) SelectionActions(model, picking.selection.size)
-        now.song?.let {
-            MiniPlayerDivider()
-            MiniPlayer(now, it, player, onOpenPlayer)
-        }
+        now.song?.let { MiniPlayer(now, it, player, onOpenPlayer) }
     }
 
     when (val shown = dialog) {

@@ -21,7 +21,6 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -172,7 +171,3 @@ fun MiniPlayer(now: NowPlaying, song: Song, player: PlayerClient, onOpen: () -> 
         }
     }
 }
-
-/** Divider that separates the mini player from the list above it. */
-@Composable
-fun MiniPlayerDivider() = HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
