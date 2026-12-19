@@ -2,7 +2,6 @@ package dev.mono.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,12 +25,9 @@ import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,11 +43,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.mono.R
@@ -129,7 +123,7 @@ fun PlayerScreen(
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                SeekSlider(song, player)
+                Seek(song, player)
                 Transport(now.playing, player, large = true)
             }
             HorizontalDivider(
@@ -199,32 +193,13 @@ private fun RepeatToggle(on: Boolean, onToggle: () -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SeekSlider(song: Song, player: PlayerClient) {
+private fun Seek(song: Song, player: PlayerClient) {
     val position = rememberPosition(player)
-    var drag by remember(song.id) { mutableStateOf<Float?>(null) }
-    val duration = song.duration.coerceAtLeast(1)
-    val ratio = drag ?: (position.longValue.toFloat() / duration).coerceIn(0f, 1f)
-    val label = stringResource(R.string.seek)
-    val interaction = remember { MutableInteractionSource() }
-    Slider(
-        ratio,
-        { drag = it },
-        Modifier.semantics { contentDescription = label },
-        thumb = { SliderDefaults.Thumb(interaction, thumbSize = DpSize(14.dp, 14.dp)) },
-        track = { SliderDefaults.Track(it, drawStopIndicator = null, thumbTrackGapSize = 0.dp) },
-        onValueChangeFinished = {
-            drag?.let {
-                player.seek((it * duration).toLong())
-                position.longValue = player.position()
-            }
-            drag = null
-        },
-    )
+    SeekBar(song, position, player, rail = 4.dp, thumb = 7.dp)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(clock((ratio * duration).toLong()), fontSize = 13.sp)
-        Text(clock(duration), fontSize = 13.sp)
+        Text(clock(position.longValue), fontSize = 13.sp)
+        Text(clock(song.duration), fontSize = 13.sp)
     }
 }
 
