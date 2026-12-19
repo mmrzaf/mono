@@ -33,24 +33,27 @@ Removing a song from a playlist never touches the file. Deleting files from a se
 You need JDK 17 and Android SDK platform 35 with build-tools 35.0.0. Set `ANDROID_HOME` to the SDK, then:
 
 ```sh
-./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease
+./gradlew spotlessCheck testDebugUnitTest lintDebug assembleDebug assembleRelease
 ```
 
 The debug APK lands in `app/build/outputs/apk/debug`. Without signing variables `assembleRelease` produces an unsigned APK. To sign locally set `KEYSTORE_FILE`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`. Never commit keystores or credentials.
 
 ## Releases
 
-GitHub Actions runs tests, lint and both builds on pushes to `main`, `develop` and `release/*`, and on pull requests. Pushing a tag `v<version>` (for example `v1.0.0`) builds a signed release APK and publishes it with its SHA-256. The tag must equal `versionName` in `app/build.gradle`. Raise `versionCode` for every release.
+GitHub Actions checks formatting, runs the tests and lint, builds both variants and verifies the exported schema on pushes to `main`, `develop` and `release/*`, and on pull requests. Pushing a tag `v<version>` (for example `v1.0.0`) builds a signed release APK and publishes it with its SHA-256. The tag must equal `versionName` in `app/build.gradle.kts`. Raise `versionCode` for every release.
 
 The release job needs these repository secrets: `KEYSTORE_BASE64` (the keystore file, base64 encoded), `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD`.
 
 ## How it works
 
-- `Data.kt` holds the Room schema, the folder scanner and the preference store. The scanner walks each granted folder through the document provider API and replaces the index in one transaction. Songs keep their play counts by document identity.
-- `Playback.kt` is the media session service. It owns the player and the queue, publishes state to the UI and saves queue snapshots to Room.
-- `Order.kt` has the pure queue rules (shuffle, insert, move) and is covered by unit tests.
-- `MainActivity.kt` and `PlayerUI.kt` hold the screens.
-- Playlists and the saved queue store song ids as a comma separated list. The Room schema is exported to `app/schemas`; any change to it needs an explicit migration.
+One Gradle module, four packages under `dev.mono`:
+
+- `core` is pure Kotlin with no Android imports: queue operations, browsing and search, selection, the play-count rule and text folding. It runs in plain JVM unit tests.
+- `data` holds the Room database (`roots`, `songs`, `root_songs`, `playlists`, `playlist_items`, `queue_items`, `playback_state`), the settings store, the scanner and the library repository. A scan stages its result in memory and commits it in one transaction, so a cancelled or failed scan keeps the previous index. Only entries confirmed missing become unavailable.
+- `playback` is a Media3 session service that owns the player. The UI talks to it through a `MediaController` and a few custom session commands. The live player timeline is the queue, and a snapshot of it is saved so the queue comes back paused after the process dies.
+- `ui` holds the Compose screens and the view models that expose `StateFlow`.
+
+The Room schema is exported to `app/schemas`; any change to it needs an explicit migration.
 
 ## What Mono does not do
 
@@ -58,7 +61,7 @@ Streaming, network access, formats other than MP3, tag editing, an equalizer and
 
 ## Testing
 
-Unit tests cover the ordering and browsing rules. `VERIFICATION.md` records what has been tried on an emulator and the device checks that are still open.
+The unit tests in `app/src/test` cover the queue, browsing, selection, text folding and play-count rules, and run on the JVM. The Android layers are compiled, linted and packaged by CI; they have not been exercised on a device yet.
 
 ## License
 
