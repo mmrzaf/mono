@@ -7,9 +7,9 @@ import org.junit.Test
 
 class OptionsTest {
     @Test
-    fun everyScopeStartsWithASortItOffers() {
-        Scope.entries.forEach { assertTrue(it.sorts.first() in it.sorts) }
-        assertEquals(Sort.Alphabetical, SortOrder.first(Scope.Groups).sort)
+    fun everyScopeStartsWithItsDefaultSort() {
+        assertEquals(SortOrder(Sort.RecentlyAdded, true), SortOrder.first(Scope.Songs))
+        assertEquals(SortOrder(Sort.Alphabetical, false), SortOrder.first(Scope.Groups))
         assertEquals(Sort.Track, SortOrder.first(Scope.Album).sort)
         assertEquals(Sort.Saved, SortOrder.first(Scope.Playlist).sort)
     }

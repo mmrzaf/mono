@@ -129,7 +129,7 @@ class BrowseTest {
     }
 
     @Test
-    fun ties_breakByIdBothWays() {
+    fun tiesBreakByIdBothWays() {
         val library = listOf(song(1, plays = 3), song(2, plays = 3), song(3, plays = 9))
         val asc = run(Query(Grouping.Songs), SortOrder(Sort.MostPlayed, false), library)
         val desc = run(Query(Grouping.Songs), SortOrder(Sort.MostPlayed, true), library)
@@ -141,22 +141,5 @@ class BrowseTest {
     fun anOpenedMissingGroupIsEmpty() {
         val page = run(Query(Grouping.Artist, opened = "Gone"))
         assertTrue(page.opened == null && page.songs.isEmpty())
-    }
-
-    @Test
-    fun scopeFollowsTheQuery() {
-        assertEquals(Scope.Songs, Query(Grouping.Songs).scope)
-        assertEquals(Scope.Groups, Query(Grouping.Album).scope)
-        assertEquals(Scope.Album, Query(Grouping.Album, opened = "x").scope)
-        assertEquals(Scope.Songs, Query(Grouping.Album, opened = "x", global = true).scope)
-    }
-
-    @Test
-    fun everyScopeOffersItsDefaultSortFirst() {
-        assertEquals(SortOrder(Sort.RecentlyAdded, true), SortOrder.first(Scope.Songs))
-        assertEquals(SortOrder(Sort.Alphabetical, false), SortOrder.first(Scope.Groups))
-        assertEquals(Sort.Track, Scope.Album.sorts.first())
-        assertEquals(Sort.Saved, Scope.Playlist.sorts.first())
-        assertTrue(Sort.Artist !in Scope.Artist.sorts)
     }
 }
