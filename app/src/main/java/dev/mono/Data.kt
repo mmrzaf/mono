@@ -99,4 +99,132 @@ class Mono : Application() {
     fun pref(key: String, value: String) {
         tasks.launch { settings.edit { it[stringPreferencesKey(key)] = value } }
     }
+
+    fun scan(roots: List<String>, minimum: Long) {
+        if (status.value != null || roots.isEmpty()) return
+        status.value = "Reading folders…"
+        tasks.launch(Dispatchers.IO) {
+            try {
+                val old = dao.all().associateBy { it.identity }
+                val result = mutableListOf<Song>()
+                val seen = hashSetOf<String>()
+                var unreadable = 0
+                val resolver = contentResolver
+                for (raw in roots) {
+                    val root = raw.toUri()
+                    val folders = ArrayDeque<Pair<String, String>>()
+                    val rootId = Docs.getTreeDocumentId(root)
+                    folders.add(rootId to rootId.substringAfterLast(':').ifBlank { "Music" })
+                    while (folders.isNotEmpty()) {
+                        ensureActive()
+                        val (parent, path) = folders.removeFirst()
+                        val children = Docs.buildChildDocumentsUriUsingTree(root, parent)
+                        val columns =
+                            arrayOf(
+                                Doc.COLUMN_DOCUMENT_ID,
+                                Doc.COLUMN_DISPLAY_NAME,
+                                Doc.COLUMN_MIME_TYPE,
+                                Doc.COLUMN_LAST_MODIFIED,
+                                Doc.COLUMN_SIZE,
+                            )
+                        checkNotNull(resolver.query(children, columns, null, null, null)).use {
+                            cursor ->
+                            check(!cursor.extras.getBoolean(Docs.EXTRA_LOADING))
+                            while (cursor.moveToNext()) {
+                                ensureActive()
+                                val doc = cursor.getString(0) ?: continue
+                                val key = "${root.authority}/$doc"
+                                if (!seen.add(key)) continue
+                                val name = cursor.getString(1) ?: continue
+                                if (cursor.getString(2) == Doc.MIME_TYPE_DIR) {
+                                    folders.add(doc to "$path/$name")
+                                    continue
+                                }
+                                if (
+                                    !name.endsWith(".mp3", true) &&
+                                        cursor.getString(2) != "audio/mpeg"
+                                )
+                                    continue
+                                val uri = Docs.buildDocumentUriUsingTree(root, doc)
+                                val prior = old[key]
+                                val stamp = cursor.getLong(3)
+                                val size = cursor.getLong(4)
+                                val song =
+                                    if (
+                                        prior != null &&
+                                            stamp != 0L &&
+                                            stamp == prior.modified &&
+                                            size == prior.size &&
+                                            prior.file == name
+                                    )
+                                        prior.copy(
+                                            uri = uri.toString(),
+                                            available = true,
+                                            folder = path,
+                                        )
+                                    else
+                                        try {
+                                            MediaMetadataRetriever().use { m ->
+                                                m.setDataSource(this@Mono, uri)
+                                                fun tag(n: Int) =
+                                                    m.extractMetadata(n)?.trim().orEmpty()
+                                                val duration =
+                                                    tag(
+                                                            MediaMetadataRetriever
+                                                                .METADATA_KEY_DURATION
+                                                        )
+                                                        .toLongOrNull() ?: 0L
+                                                Song(
+                                                    prior?.id ?: 0,
+                                                    key,
+                                                    uri.toString(),
+                                                    name,
+                                                    path,
+                                                    tag(MediaMetadataRetriever.METADATA_KEY_TITLE)
+                                                        .ifBlank { name.substringBeforeLast('.') },
+                                                    tag(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                                                        .ifBlank { "Unknown artist" },
+                                                    tag(MediaMetadataRetriever.METADATA_KEY_ALBUM)
+                                                        .ifBlank { "Unknown album" },
+                                                    tag(
+                                                            MediaMetadataRetriever
+                                                                .METADATA_KEY_CD_TRACK_NUMBER
+                                                        )
+                                                        .substringBefore('/')
+                                                        .toIntOrNull() ?: 0,
+                                                    duration,
+                                                    stamp,
+                                                    size,
+                                                    prior?.added ?: System.currentTimeMillis(),
+                                                )
+                                            }
+                                        } catch (e: SecurityException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            unreadable++
+                                            continue
+                                        }
+                                if (song.duration >= minimum && song.duration > 0) result.add(song)
+                                if (result.size % 25 == 0)
+                                    status.value = "Scanning · ${result.size} songs"
+                            }
+                        }
+                    }
+                }
+                db.withTransaction {
+                    val counts = dao.all().associate { it.id to it.plays }
+                    dao.hide()
+                    dao.put(result.map { it.copy(plays = counts[it.id] ?: 0) })
+                }
+                notice.emit(
+                    "${result.size} songs indexed" +
+                        if (unreadable > 0) " · $unreadable unreadable" else ""
+                )
+            } catch (e: Exception) {
+                notice.emit("Scan failed. Check folder access. Previous index kept.")
+            } finally {
+                status.value = null
+            }
+        }
+    }
 }
