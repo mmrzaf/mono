@@ -223,7 +223,7 @@ fun Config(
                 }
             }
         Text(
-            "Mono 1.0.0  ·  Offline MP3 player",
+            "Mono ${BuildConfig.VERSION_NAME}  ·  Offline MP3 player",
             Modifier.padding(12.dp),
             style = MaterialTheme.typography.bodySmall,
         )
