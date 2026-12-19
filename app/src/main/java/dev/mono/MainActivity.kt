@@ -1,0 +1,162 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
+package dev.mono
+
+import android.content.*
+import android.os.*
+import android.provider.DocumentsContract
+import android.widget.Toast
+import androidx.activity.*
+import androidx.activity.compose.*
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import androidx.core.net.toUri
+import androidx.datastore.preferences.core.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+
+class MainActivity : ComponentActivity() {
+    private var playback by mutableStateOf<Playback?>(null)
+    private val connection =
+        object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+                playback = (binder as Playback.Local).service
+            }
+
+            override fun onServiceDisconnected(name: ComponentName) {
+                playback = null
+            }
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val app = application as Mono
+        bindService(
+            Intent(this, Playback::class.java).setAction("dev.mono.LOCAL"),
+            connection,
+            BIND_AUTO_CREATE,
+        )
+        setContent {
+            val preferences by app.settings.data.collectAsStateWithLifecycle(null)
+            val cfg = preferences ?: return@setContent
+            val dark =
+                when (cfg.value("Theme")) {
+                    "Light" -> false
+                    "Dark" -> true
+                    else -> isSystemInDarkTheme()
+                }
+            val bg =
+                if (!dark) Color(0xFFF9F8FC)
+                else if (cfg.value("Dark background") == "Black") Color.Black else Color(0xFF101012)
+            val primary =
+                when (cfg.value("Accent")) {
+                    "Mono" -> if (dark) Color.White else Color.Black
+                    "System" ->
+                        if (Build.VERSION.SDK_INT >= 31) {
+                            if (dark) dynamicDarkColorScheme(this).primary
+                            else dynamicLightColorScheme(this).primary
+                        } else if (dark) Color(0xFFC4BBFF) else Color(0xFF514194)
+                    else -> if (dark) Color(0xFFC4BBFF) else Color(0xFF514194)
+                }
+            val palette =
+                if (dark) darkColorScheme(surface = bg, primary = primary, onPrimary = Color.Black)
+                else lightColorScheme(surface = bg, primary = primary, onPrimary = Color.White)
+            LaunchedEffect(dark) {
+                val style = if (dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0)
+                enableEdgeToEdge(style, style)
+            }
+            LaunchedEffect(app) {
+                app.notice.collect { Toast.makeText(app, it, Toast.LENGTH_LONG).show() }
+            }
+            MaterialTheme(colorScheme = palette) {
+                Surface(Modifier.fillMaxSize()) {
+                    val service = playback
+                    if (service != null) {
+                        val now by service.state.collectAsStateWithLifecycle()
+                        if (now.ready)
+                            Box(Modifier.safeDrawingPadding().imePadding()) {
+                                Home(app, service, now, cfg)
+                            }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        unbindService(connection)
+        super.onDestroy()
+    }
+}
+
+@Composable
+fun Tool(
+    icon: ImageVector,
+    label: String,
+    tint: Color = LocalContentColor.current,
+    run: () -> Unit,
+) {
+    IconButton(onClick = run) { Icon(icon, contentDescription = label, tint = tint) }
+}
+
+@Composable
+fun Options(value: String, labels: List<String>, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        if (value.isBlank()) Tool(Icons.Rounded.MoreVert, "More") { open = true }
+        else
+            Box(
+                Modifier.heightIn(min = 48.dp).clickable { open = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    value,
+                    Modifier.background(
+                            LocalContentColor.current.copy(alpha = .09f),
+                            RoundedCornerShape(8.dp),
+                        )
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        DropdownMenu(open, { open = false }) {
+            labels.forEach { label ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            label,
+                            color =
+                                if (label == value) MaterialTheme.colorScheme.primary
+                                else Color.Unspecified,
+                        )
+                    },
+                    onClick = {
+                        open = false
+                        onPick(label)
+                    },
+                )
+            }
+        }
+    }
+}
