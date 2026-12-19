@@ -22,6 +22,12 @@ android {
         versionName = "1.0.1"
     }
 
+    // The app ships English only, so the translations bundled in AndroidX libraries are dead
+    // weight.
+    androidResources { localeFilters += "en" }
+
+    dependenciesInfo { includeInApk = false }
+
     buildFeatures {
         compose = true
         buildConfig = true
