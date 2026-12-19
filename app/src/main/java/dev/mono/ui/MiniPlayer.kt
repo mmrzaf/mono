@@ -166,7 +166,13 @@ fun SeekBar(
 }
 
 @Composable
-fun MiniPlayer(now: NowPlaying, song: Song, player: PlayerClient, onOpen: () -> Unit) {
+fun MiniPlayer(
+    now: NowPlaying,
+    song: Song,
+    player: PlayerClient,
+    onOpen: () -> Unit,
+    openLabel: String = stringResource(R.string.open_player),
+) {
     val position = rememberPosition(player)
     Column(Modifier.fillMaxWidth()) {
         SeekBar(song, position, player)
@@ -177,10 +183,7 @@ fun MiniPlayer(now: NowPlaying, song: Song, player: PlayerClient, onOpen: () -> 
             Row(
                 Modifier.weight(1f)
                     .heightIn(min = 52.dp)
-                    .clickable(
-                        onClickLabel = stringResource(R.string.open_player),
-                        onClick = onOpen,
-                    ),
+                    .clickable(onClickLabel = openLabel, onClick = onOpen),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Cover(song, 44.dp)
