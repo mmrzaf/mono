@@ -229,3 +229,20 @@ fun Config(
         )
     }
 }
+
+fun share(ctx: Context, songs: List<Song>) {
+    if (songs.isEmpty()) return
+    val streams = ArrayList(songs.map { it.uri.toUri() })
+    val action = if (streams.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE
+    val send =
+        Intent(action).apply {
+            type = "audio/mpeg"
+            if (streams.size == 1) putExtra(Intent.EXTRA_STREAM, streams.first())
+            else putParcelableArrayListExtra(Intent.EXTRA_STREAM, streams)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    runCatching { ctx.startActivity(Intent.createChooser(send, "Share music")) }
+        .onFailure {
+            Toast.makeText(ctx, "Could not share. Try fewer songs.", Toast.LENGTH_SHORT).show()
+        }
+}
