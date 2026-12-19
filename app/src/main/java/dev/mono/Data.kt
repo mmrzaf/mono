@@ -217,7 +217,7 @@ class Mono : Application() {
                     dao.put(result.map { it.copy(plays = counts[it.id] ?: 0) })
                 }
                 notice.emit(
-                    "${result.size} songs indexed" +
+                    "${result.size} ${if (result.size == 1) "song" else "songs"} indexed" +
                         if (unreadable > 0) " · $unreadable unreadable" else ""
                 )
             } catch (e: Exception) {
