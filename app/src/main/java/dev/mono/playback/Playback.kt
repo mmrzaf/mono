@@ -337,10 +337,11 @@ class Playback : MediaSessionService() {
             val ids = queue
             if (ids.size < 2) return
             val anchor = currentId()
-            val expected = revision
             val history = history(ids.size)
             val order = withContext(Dispatchers.Default) { Queue.reshuffled(ids, anchor, history) }
-            if (expected == revision && anchor == currentId()) {
+            // Only commands change the queue, and they run one at a time, so playback moving on is
+            // the one thing that can make the result stale.
+            if (anchor == currentId()) {
                 apply(order, timelineItems(), null)
                 return
             }
