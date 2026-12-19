@@ -582,7 +582,7 @@ fun Home(app: Mono, service: Playback, now: Now, cfg: Preferences) {
                             navigate(it)
                         }
                     Spacer(Modifier.width(6.dp))
-                    Box(Modifier.weight(1f)) {
+                    Box(if (opened.isEmpty()) Modifier.weight(1f) else Modifier) {
                         Options(
                             sort,
                             sorts + if (desc) "Switch to ascending" else "Switch to descending",
