@@ -130,3 +130,66 @@ private fun Transport(service: Playback, now: Now, large: Boolean) {
         Tool(Icons.Rounded.SkipNext, "Next") { service.step(1) }
     }
 }
+
+@Composable
+fun Mini(service: Playback, now: Now, song: Song, expand: () -> Unit) {
+    Column {
+        Box(Modifier.fillMaxWidth().height(22.dp), contentAlignment = Alignment.Center) {
+            Seek(service, song, true)
+        }
+        Row(
+            Modifier.padding(start = 17.dp, end = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.weight(1f).heightIn(min = 48.dp).clickable(onClick = expand),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Title(song)
+            }
+            Transport(service, now, false)
+        }
+    }
+}
+
+@Composable
+fun Seek(service: Playback, song: Song, mini: Boolean) {
+    val ms by service.progress.collectAsStateWithLifecycle()
+    var drag by remember(song.id) { mutableStateOf<Float?>(null) }
+    val duration = song.duration.coerceAtLeast(1)
+    val ratio = drag ?: (ms.toFloat() / duration).coerceIn(0f, 1f)
+    fun finish() {
+        drag?.let { service.seek((it * duration).toLong()) }
+        drag = null
+    }
+    if (mini) {
+        Box(
+            Modifier.fillMaxSize().pointerInput(song.id) {
+                detectHorizontalDragGestures(
+                    onDragEnd = ::finish,
+                    onDragCancel = { drag = null },
+                ) { change, _ ->
+                    drag = (change.position.x / size.width).coerceIn(0f, 1f)
+                }
+            },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Box(
+                Modifier.fillMaxWidth()
+                    .height(3.dp)
+                    .background(LocalContentColor.current.copy(alpha = .24f))
+            )
+            Box(
+                Modifier.fillMaxWidth(ratio)
+                    .height(3.dp)
+                    .background(MaterialTheme.colorScheme.primary)
+            )
+        }
+    } else {
+        Slider(ratio, { drag = it }, onValueChangeFinished = ::finish)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(clock((ratio * duration).toLong()), fontSize = 13.sp)
+            Text(clock(duration), fontSize = 13.sp)
+        }
+    }
+}
