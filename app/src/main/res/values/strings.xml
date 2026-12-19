@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mono</string>
+
+    <!-- Library toolbar -->
+    <string name="group_by">Group by</string>
+    <string name="sort_by">Sort by</string>
+    <string name="group_songs">Songs</string>
+    <string name="group_artist">Artists</string>
+    <string name="group_album">Albums</string>
+    <string name="group_folder">Folders</string>
+    <string name="group_playlist">Playlists</string>
+    <string name="sort_alphabetical">Alphabetical</string>
+    <string name="sort_count">Song count</string>
+    <string name="sort_recently_added">Recently added</string>
+    <string name="sort_most_played">Most played</string>
+    <string name="sort_title">Title</string>
+    <string name="sort_artist">Artist</string>
+    <string name="sort_filename">Filename</string>
+    <string name="sort_duration">Duration</string>
+    <string name="sort_track">Track order</string>
+    <string name="sort_saved">Saved order</string>
+    <string name="sort_ascending">Switch to ascending</string>
+    <string name="sort_descending">Switch to descending</string>
+    <string name="search">Search</string>
+    <string name="search_music">Search music</string>
+    <string name="search_all_music">Search all music</string>
+    <string name="close_search">Close search</string>
+    <string name="shuffle_collection">Shuffle this collection</string>
+    <string name="more">More</string>
+    <string name="back">Back</string>
+    <string name="select">Select</string>
+    <string name="deselect">Deselect</string>
+    <string name="rescan">Rescan</string>
+    <string name="settings">Settings</string>
+    <string name="rename_playlist">Rename playlist</string>
+    <string name="delete_playlist">Delete playlist</string>
+
+    <!-- Lists -->
+    <string name="unknown">Unknown</string>
+    <string name="unknown_artist">Unknown artist</string>
+    <string name="playing">Playing</string>
+    <string name="no_matches">No matches</string>
+    <string name="no_playlists">No playlists yet. Select songs, then choose Save as playlist.</string>
+    <string name="empty_group">Nothing here</string>
+    <string name="no_songs_here">No songs here</string>
+    <string name="welcome_title">Welcome to Mono</string>
+    <string name="welcome_body">Mono plays the MP3 files in the folders you choose. It reads them in place and never uses the network.</string>
+    <string name="choose_folders">Choose folders</string>
+    <string name="reading_folders">Reading your folders…</string>
+    <string name="no_songs_found">No songs found</string>
+    <string name="no_songs_body">Nothing playable was found in your folders. Scan again after adding music, or choose another folder.</string>
+    <string name="choose_another_folder">Choose another folder</string>
+    <string name="scan">Scan</string>
+    <string name="cancel">Cancel</string>
+
+    <!-- Selection -->
+    <string name="select_all">Select all</string>
+    <string name="clear_selection">Clear selection</string>
+    <string name="save_as_playlist">Save as playlist</string>
+    <string name="add_to_playlist">Add to playlist</string>
+    <string name="new_playlist">New playlist</string>
+    <string name="share">Share</string>
+    <string name="remove_from_playlist">Remove from playlist</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
+    <string name="delete_files">Delete files…</string>
+    <string name="delete">Delete</string>
+    <string name="play">Play</string>
+    <string name="shuffle">Shuffle</string>
+    <string name="play_next">Play next</string>
+    <string name="undo">Undo</string>
+
+    <!-- Dialogs -->
+    <string name="playlist_name">Playlist name</string>
+    <string name="playlist_exists">A playlist with this name exists</string>
+    <string name="save">Save</string>
+    <string name="delete_playlist_confirm">Delete “%1$s”? The music files stay on your phone.</string>
+
+    <!-- Player -->
+    <string name="previous">Previous song</string>
+    <string name="next">Next song</string>
+    <string name="pause">Pause</string>
+    <string name="seek">Seek</string>
+    <string name="open_player">Open player</string>
+    <string name="collapse_player">Collapse player</string>
+    <string name="repeat_song">Repeat song</string>
+    <string name="on">On</string>
+    <string name="off">Off</string>
+    <string name="queue">Queue</string>
+    <string name="locate_song">Locate current song</string>
+    <string name="shuffle_queue">Shuffle queue</string>
+    <string name="remove_from_queue">Remove from queue</string>
+    <string name="save_queue_as_playlist">Save queue as playlist</string>
+
+    <!-- Settings -->
+    <string name="close_settings">Close settings</string>
+    <string name="music_folders">Music folders</string>
+    <string name="no_folders">No folders yet.</string>
+    <string name="add_folder">Add folder</string>
+    <string name="forget_folder">Forget folder</string>
+    <string name="restore_access">Restore access</string>
+    <string name="internal_storage">Internal storage</string>
+    <string name="access_revoked">Access was withdrawn. Choose the folder again to restore it.</string>
+    <string name="folder_unreadable">This folder could not be read. Check that the storage is connected.</string>
+    <string name="scanned_at">Scanned %1$s</string>
+    <string name="not_scanned">Not scanned yet</string>
+    <string name="library">Library</string>
+    <string name="minimum_length">Hide songs shorter than</string>
+    <string name="no_minimum">Show all</string>
+    <string name="appearance">Appearance</string>
+    <string name="theme">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="dark_background">Dark background</string>
+    <string name="background_charcoal">Charcoal</string>
+    <string name="background_black">Black</string>
+    <string name="accent">Accent</string>
+    <string name="accent_lavender">Lavender</string>
+    <string name="accent_system">System</string>
+    <string name="accent_mono">Monochrome</string>
+    <string name="density">List density</string>
+    <string name="density_compact">Compact</string>
+    <string name="density_normal">Normal</string>
+    <string name="density_comfortable">Comfortable</string>
+    <string name="about">Mono %1$s · Offline MP3 player</string>
+
+    <!-- Notices -->
+    <string name="folder_denied">Mono cannot access this folder.</string>
+    <string name="scan_cancelled">Scan cancelled. The library is unchanged.</string>
+    <string name="scan_failed">Scan failed. Check folder access. The library is unchanged.</string>
+    <string name="nothing_playable">No playable songs. Check your folders and rescan.</string>
+    <string name="queue_not_saved">The queue could not be saved.</string>
+
+    <plurals name="selected_count">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+    <plurals name="scanning">
+        <item quantity="one">Scanning · %1$d song found</item>
+        <item quantity="other">Scanning · %1$d songs found</item>
+    </plurals>
+    <plurals name="seconds">
+        <item quantity="one">%1$d second</item>
+        <item quantity="other">%1$d seconds</item>
+    </plurals>
+    <plurals name="scan_done">
+        <item quantity="one">%1$d song indexed</item>
+        <item quantity="other">%1$d songs indexed</item>
+    </plurals>
+    <plurals name="scan_unreadable">
+        <item quantity="one">%1$d song indexed · %2$d unreadable</item>
+        <item quantity="other">%1$d songs indexed · %2$d unreadable</item>
+    </plurals>
+    <plurals name="scan_partial">
+        <item quantity="one">%1$d songs indexed · %2$d folder could not be read</item>
+        <item quantity="other">%1$d songs indexed · %2$d folders could not be read</item>
+    </plurals>
+    <plurals name="playlist_saved">
+        <item quantity="one">Saved %1$d song to “%2$s”</item>
+        <item quantity="other">Saved %1$d songs to “%2$s”</item>
+    </plurals>
+    <plurals name="playlist_added">
+        <item quantity="one">Added %1$d song to “%2$s”</item>
+        <item quantity="other">Added %1$d songs to “%2$s”</item>
+    </plurals>
+    <plurals name="playlist_removed">
+        <item quantity="one">Removed %1$d song from the playlist</item>
+        <item quantity="other">Removed %1$d songs from the playlist</item>
+    </plurals>
+    <plurals name="delete_confirm">
+        <item quantity="one">Permanently delete %1$d music file from your phone?</item>
+        <item quantity="other">Permanently delete %1$d music files from your phone?</item>
+    </plurals>
+    <plurals name="delete_done">
+        <item quantity="one">%1$d file deleted</item>
+        <item quantity="other">%1$d files deleted</item>
+    </plurals>
+    <plurals name="delete_failed">
+        <item quantity="one">%1$d deleted · %2$d could not be deleted</item>
+        <item quantity="other">%1$d deleted · %2$d could not be deleted</item>
+    </plurals>
+    <plurals name="delete_denied">
+        <item quantity="one">%1$d deleted · %2$d needs write access. Restore the folder in Settings.</item>
+        <item quantity="other">%1$d deleted · %2$d need write access. Restore the folders in Settings.</item>
+    </plurals>
+</resources>
