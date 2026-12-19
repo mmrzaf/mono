@@ -246,3 +246,73 @@ fun share(ctx: Context, songs: List<Song>) {
             Toast.makeText(ctx, "Could not share. Try fewer songs.", Toast.LENGTH_SHORT).show()
         }
 }
+
+data class Group(val key: String, val name: String, val songs: List<Song>)
+
+data class Page(val groups: List<Group>, val songs: List<Song>, val title: String = "")
+
+fun browse(
+    all: List<Song>,
+    mixes: List<Mix>,
+    group: String,
+    opened: String,
+    sort: String,
+    descending: Boolean,
+    search: String,
+    global: Boolean,
+): Page {
+    val comparator =
+        when (sort) {
+            "Most played" -> compareBy<Song> { it.plays }
+            "Artist" -> compareBy { it.artist.lowercase() }
+            "Filename" -> compareBy { it.file.lowercase() }
+            "Title" -> compareBy { it.title.lowercase() }
+            "Duration" -> compareBy { it.duration }
+            "Track" -> compareBy { it.track }
+            else -> compareBy { it.added }
+        }
+    fun ordered(songs: List<Song>): List<Song> {
+        if (sort == "Saved order") return if (descending) songs.reversed() else songs
+        return songs.sortedWith(
+            (if (descending) comparator.reversed() else comparator).thenBy { it.id }
+        )
+    }
+    if (group == "Songs" || global)
+        return Page(emptyList(), ordered(all.filter { it.matches(search) }))
+    val groups =
+        if (group == "Playlist") {
+            val byId = all.associateBy { it.id }
+            mixes.map { Group(it.uid, it.name, it.entries.ids().mapNotNull(byId::get)) }
+        } else
+            all.groupBy {
+                    when (group) {
+                        "Artist" -> it.artist
+                        "Album" -> it.album
+                        else -> it.folder
+                    }
+                }
+                .map { Group(it.key, it.key, it.value) }
+    if (opened.isNotEmpty()) {
+        val current = groups.find { it.key == opened }
+        return Page(
+            emptyList(),
+            ordered(current?.songs.orEmpty().filter { it.matches(search) }),
+            current?.name.orEmpty(),
+        )
+    }
+    val filtered =
+        groups.mapNotNull { g ->
+            val items =
+                if (search.isBlank() || g.name.contains(search, true)) g.songs
+                else g.songs.filter { it.matches(search) }
+            if (items.isEmpty() && search.isNotBlank()) null else g.copy(songs = items)
+        }
+    val sorted =
+        if (sort == "Track count") filtered.sortedBy { it.songs.size }
+        else filtered.sortedBy { it.name.lowercase() }
+    val result = if (descending) sorted.reversed() else sorted
+    return Page(result, result.flatMap { it.songs }.distinctBy { it.id })
+}
+
+fun Song.matches(q: String) =
+    q.isBlank() || title.contains(q, true) || artist.contains(q, true) || file.contains(q, true)
