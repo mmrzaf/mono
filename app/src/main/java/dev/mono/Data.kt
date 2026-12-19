@@ -86,3 +86,17 @@ interface Library {
 abstract class Catalog : RoomDatabase() {
     abstract fun library(): Library
 }
+
+class Mono : Application() {
+    val db by lazy { Room.databaseBuilder(this, Catalog::class.java, "mono.db").build() }
+    val dao
+        get() = db.library()
+
+    val tasks = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val status = MutableStateFlow<String?>(null)
+    val notice = MutableSharedFlow<String>(extraBufferCapacity = 10)
+
+    fun pref(key: String, value: String) {
+        tasks.launch { settings.edit { it[stringPreferencesKey(key)] = value } }
+    }
+}
