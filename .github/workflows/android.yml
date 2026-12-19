@@ -83,8 +83,11 @@ jobs:
       KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
-      - name: Check the tag names the built version
+        with:
+          fetch-depth: 0
+      - name: Check the tag is on main and names the built version
         run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "Tag $GITHUB_REF_NAME is not on main"; exit 1; }
           version=$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)
           test "$GITHUB_REF_NAME" = "v$version" || { echo "Tag $GITHUB_REF_NAME does not match versionName $version"; exit 1; }
       - name: Restore the signing key
