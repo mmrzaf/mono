@@ -27,6 +27,7 @@
     <string name="search_all_music">Search all music</string>
     <string name="close_search">Close search</string>
     <string name="shuffle_collection">Shuffle this collection</string>
+    <string name="current_choice">Current choice</string>
     <string name="more">More</string>
     <string name="back">Back</string>
     <string name="select">Select</string>
@@ -41,9 +42,9 @@
     <string name="unknown_artist">Unknown artist</string>
     <string name="playing">Playing</string>
     <string name="no_matches">No matches</string>
-    <string name="no_playlists">No playlists yet. Select songs, then choose Save as playlist.</string>
+    <string name="no_playlists">No playlists yet. Select songs, then tap Add to playlist.</string>
     <string name="empty_group">Nothing here</string>
-    <string name="no_songs_here">No songs here</string>
+    <string name="songs_all_short">Every song is shorter than the length set in Settings.</string>
     <string name="welcome_title">Welcome to Mono</string>
     <string name="welcome_body">Mono plays the MP3 files in the folders you choose. It reads them in place and never uses the network.</string>
     <string name="choose_folders">Choose folders</string>
@@ -57,8 +58,8 @@
     <!-- Selection -->
     <string name="select_all">Select all</string>
     <string name="clear_selection">Clear selection</string>
-    <string name="save_as_playlist">Save as playlist</string>
     <string name="add_to_playlist">Add to playlist</string>
+    <string name="already_added">Already added</string>
     <string name="new_playlist">New playlist</string>
     <string name="share">Share</string>
     <string name="remove_from_playlist">Remove from playlist</string>
@@ -82,6 +83,7 @@
     <string name="next">Next song</string>
     <string name="pause">Pause</string>
     <string name="seek">Seek</string>
+    <string name="seek_time">%1$s of %2$s</string>
     <string name="open_player">Open player</string>
     <string name="collapse_player">Collapse player</string>
     <string name="repeat_song">Repeat song</string>
@@ -100,6 +102,7 @@
     <string name="no_folders">No folders yet.</string>
     <string name="add_folder">Add folder</string>
     <string name="forget_folder">Forget folder</string>
+    <string name="forget_folder_confirm">Forget “%1$s”? Its songs leave the library. The files stay on your phone.</string>
     <string name="restore_access">Restore access</string>
     <string name="internal_storage">Internal storage</string>
     <string name="access_revoked">Access was withdrawn. Choose the folder again to restore it.</string>
@@ -132,6 +135,7 @@
     <string name="scan_cancelled">Scan cancelled. The library is unchanged.</string>
     <string name="scan_failed">Scan failed. Check folder access. The library is unchanged.</string>
     <string name="nothing_playable">No playable songs. Check your folders and rescan.</string>
+    <string name="playlist_unchanged">“%1$s” already has these songs</string>
     <string name="queue_not_saved">The queue could not be saved.</string>
 
     <plurals name="selected_count">
@@ -157,6 +161,10 @@
     <plurals name="scan_partial">
         <item quantity="one">%1$d songs indexed · %2$d folder could not be read</item>
         <item quantity="other">%1$d songs indexed · %2$d folders could not be read</item>
+    </plurals>
+    <plurals name="share_limit">
+        <item quantity="one">Share up to %1$d song at a time</item>
+        <item quantity="other">Share up to %1$d songs at a time</item>
     </plurals>
     <plurals name="playlist_saved">
         <item quantity="one">Saved %1$d song to “%2$s”</item>
