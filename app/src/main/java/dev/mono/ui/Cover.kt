@@ -32,9 +32,10 @@ import kotlinx.coroutines.withContext
 
 private class Art(val image: ImageBitmap?)
 
-private val cache = LruCache<Long, Art>(16)
+private val cache = LruCache<Long, Art>(4)
 
-private const val MAX_EDGE = 512
+/** The large cover is about this many pixels wide on the densest phones. */
+private const val EDGE = 640
 
 /**
  * Embedded artwork for the song, or a neutral placeholder. Only the playing song's cover is ever
@@ -86,7 +87,7 @@ private fun decode(bytes: ByteArray): ImageBitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     var sample = 1
-    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > MAX_EDGE) sample *= 2
+    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= EDGE) sample *= 2
     val options = BitmapFactory.Options().apply { inSampleSize = sample }
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
 }
