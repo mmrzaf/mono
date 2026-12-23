@@ -33,6 +33,8 @@ class PlaybackStore(private val db: Catalog) {
             SavedPlayback(dao.queue(), state.currentSongId, state.repeatOne, state.position ?: 0)
         }
 
+    suspend fun hasQueue(): Boolean = dao.hasQueue()
+
     /** Writes the state row, and the queue rows too when [writeQueue], in one transaction. */
     suspend fun save(snapshot: PlaybackSnapshot, writeQueue: Boolean) {
         db.withTransaction {
