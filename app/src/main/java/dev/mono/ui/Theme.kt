@@ -1,5 +1,6 @@
 package dev.mono.ui
 
+import android.content.Context
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
@@ -33,28 +34,31 @@ fun isDark(settings: Settings) =
 fun MonoTheme(settings: Settings, content: @Composable () -> Unit) {
     val dark = isDark(settings)
     val context = LocalContext.current
-    val primary =
-        when (settings.accent) {
-            Accent.Mono -> if (dark) Color.White else Color.Black
-            Accent.System ->
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    if (dark) dynamicDarkColorScheme(context).primary
-                    else dynamicLightColorScheme(context).primary
-                } else if (dark) LAVENDER_DARK else LAVENDER_LIGHT
-            Accent.Lavender -> if (dark) LAVENDER_DARK else LAVENDER_LIGHT
-        }
+    val primary = accent(context, settings.accent, dark)
+    // Notices are drawn on the opposite background, so their action needs the opposite accent.
+    val inverse = accent(context, settings.accent, !dark)
     val black = settings.darkBackground == DarkBackground.Black
     MaterialTheme(
-        colorScheme = remember(dark, black, primary) { scheme(dark, black, primary) },
+        colorScheme =
+            remember(dark, black, primary, inverse) { scheme(dark, black, primary, inverse) },
         content = content,
     )
 }
+
+private fun accent(context: Context, accent: Accent, dark: Boolean): Color =
+    when {
+        accent == Accent.Mono -> if (dark) Color.White else Color.Black
+        accent == Accent.System && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+            if (dark) dynamicDarkColorScheme(context).primary
+            else dynamicLightColorScheme(context).primary
+        else -> if (dark) LAVENDER_DARK else LAVENDER_LIGHT
+    }
 
 /**
  * Every surface role is derived from the background and the text color, so menus, dialogs and
  * sliders follow the black and monochrome choices instead of keeping stock purple tints.
  */
-private fun scheme(dark: Boolean, black: Boolean, primary: Color): ColorScheme {
+private fun scheme(dark: Boolean, black: Boolean, primary: Color, inverse: Color): ColorScheme {
     val background =
         when {
             !dark -> Color(0xFFF9F8FC)
@@ -81,6 +85,9 @@ private fun scheme(dark: Boolean, black: Boolean, primary: Color): ColorScheme {
         surfaceVariant = lift(.10f),
         onSurfaceVariant = lerp(background, text, .74f),
         surfaceTint = primary,
+        inverseSurface = text,
+        inverseOnSurface = background,
+        inversePrimary = inverse,
         surfaceContainerLowest = background,
         surfaceContainerLow = lift(.03f),
         surfaceContainer = lift(.06f),
