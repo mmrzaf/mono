@@ -1,5 +1,6 @@
 package dev.mono.core
 
+import java.text.CollationKey
 import java.text.Collator
 
 data class Playlist(val id: String, val name: String, val songIds: List<Long>)
@@ -28,6 +29,8 @@ data class Query(
  */
 data class Page(
     val query: Query,
+    /** The order the rows are in, so the screen never pairs new controls with old rows. */
+    val order: SortOrder,
     val opened: Group?,
     val groups: List<Group>,
     val songs: List<Song>,
@@ -38,6 +41,16 @@ data class Page(
 
 private val collator = Collator.getInstance().apply { strength = Collator.SECONDARY }
 
+private val NUMBER = Regex("[0-9]+")
+private const val DIGITS = 12
+
+/**
+ * What a name sorts by: the listener's alphabet, with numbers in counting order so that 2 comes
+ * before 10. Sorting ten thousand names compares each many times, so the work is done once here.
+ */
+private fun sortKey(name: String): CollationKey =
+    collator.getCollationKey(name.replace(NUMBER) { it.value.trimStart('0').padStart(DIGITS, '0') })
+
 /** [songs] must already be limited to the ones the listener may see. */
 fun browse(songs: List<Song>, playlists: List<Playlist>, query: Query, order: SortOrder): Page {
     val needle = fold(query.term.trim())
@@ -45,13 +58,13 @@ fun browse(songs: List<Song>, playlists: List<Playlist>, query: Query, order: So
     fun Song.matches() = needle.isEmpty() || needle in this.needle
 
     if (query.scope == Scope.Songs)
-        return Page(query, null, emptyList(), ordered(songs.filter { it.matches() }, order))
+        return Page(query, order, null, emptyList(), ordered(songs.filter { it.matches() }, order))
     val groups = groupsOf(songs, playlists, query.grouping)
     val key = query.opened
     if (key != null) {
         val group = groups.find { it.key == key }
         val shown = group?.songs.orEmpty().filter { it.matches() }
-        return Page(query, group, emptyList(), ordered(shown, order))
+        return Page(query, order, group, emptyList(), ordered(shown, order))
     }
     val shown =
         if (needle.isEmpty()) groups
@@ -60,8 +73,8 @@ fun browse(songs: List<Song>, playlists: List<Playlist>, query: Query, order: So
                 val items = if (needle in fold(g.name)) g.songs else g.songs.filter { it.matches() }
                 if (items.isEmpty()) null else g.copy(songs = items)
             }
-    val sorted = shown.sortedWith(groupOrder(order))
-    return Page(query, null, sorted, sorted.flatMap { it.songs }.distinctBy { it.id })
+    val sorted = orderedGroups(shown, order)
+    return Page(query, order, null, sorted, sorted.flatMap { it.songs }.distinctBy { it.id })
 }
 
 private fun groupsOf(songs: List<Song>, playlists: List<Playlist>, grouping: Grouping) =
@@ -92,32 +105,28 @@ private fun albums(songs: List<Song>): List<Group> {
     }
 }
 
-private fun groupOrder(order: SortOrder): Comparator<Group> {
+/** Groups by name or by size. Unnamed groups count as the last name. */
+private fun orderedGroups(groups: List<Group>, order: SortOrder): List<Group> {
+    val keys = groups.associate { it.key to sortKey(it.name) }
+    val byName = compareBy<Group> { it.name.isBlank() }.thenBy { keys.getValue(it.key) }
     val base =
-        if (order.sort == Sort.Count) compareBy<Group> { it.songs.size }.thenComparing(byName)
-        else byName
-    return if (order.descending) base.reversed() else base
+        if (order.sort == Sort.Count) compareBy<Group> { it.songs.size }.then(byName) else byName
+    return groups.sortedWith(if (order.descending) base.reversed() else base)
 }
-
-/** Names sort by the listener's alphabet, with unnamed groups last. */
-private val byName =
-    Comparator<Group> { a, b ->
-        when {
-            a.name.isBlank() && b.name.isBlank() -> 0
-            a.name.isBlank() -> 1
-            b.name.isBlank() -> -1
-            else -> collator.compare(a.name, b.name)
-        }
-    }
 
 private fun ordered(songs: List<Song>, order: SortOrder): List<Song> {
     if (order.sort == Sort.Saved) return if (order.descending) songs.reversed() else songs
+
+    fun by(name: (Song) -> String): Comparator<Song> {
+        val keys = songs.associate { it.id to sortKey(name(it)) }
+        return compareBy { keys.getValue(it.id) }
+    }
     val base =
         when (order.sort) {
             Sort.MostPlayed -> compareBy<Song> { it.plays }
-            Sort.Title -> Comparator { a, b -> collator.compare(a.title, b.title) }
-            Sort.Artist -> Comparator { a, b -> collator.compare(a.artist, b.artist) }
-            Sort.Filename -> Comparator { a, b -> collator.compare(a.file, b.file) }
+            Sort.Title -> by { it.title }
+            Sort.Artist -> by { it.artist }
+            Sort.Filename -> by { it.file }
             Sort.Duration -> compareBy { it.duration }
             Sort.Track -> compareBy { it.track }
             else -> compareBy { it.added }

@@ -27,6 +27,17 @@ class BrowseTest {
     }
 
     @Test
+    fun aPageCarriesTheOrderItsRowsAreIn() {
+        val order = SortOrder(Sort.Title, descending = true)
+        for (query in
+            listOf(
+                Query(Grouping.Songs),
+                Query(Grouping.Artist),
+                Query(Grouping.Artist, opened = "River"),
+            )) assertEquals(order, run(query, order).order)
+    }
+
+    @Test
     fun searchStaysInsideTheOpenedGroupUnlessGlobal() {
         val inRiver = Query(Grouping.Artist, opened = "River", term = "نور")
         assertTrue(run(inRiver).songs.isEmpty())
@@ -70,6 +81,19 @@ class BrowseTest {
         assertEquals(listOf("Night", "River"), run(query).groups.map { it.name })
         val byCount = run(query, SortOrder(Sort.Count, descending = true))
         assertEquals(listOf("River", "Night"), byCount.groups.map { it.name })
+    }
+
+    @Test
+    fun numbersInNamesSortByCounting() {
+        val names = listOf("Disc 10", "Disc 2", "Disc 007", "Disc 1")
+        val library = names.mapIndexed { i, name -> song(i + 1L, title = name, artist = name) }
+        val expected = listOf("Disc 1", "Disc 2", "Disc 007", "Disc 10")
+        val titles = run(Query(Grouping.Songs), SortOrder(Sort.Title, false), library).songs
+        assertEquals(expected, titles.map { it.title })
+        assertEquals(
+            expected,
+            run(Query(Grouping.Artist), library = library).groups.map { it.name },
+        )
     }
 
     @Test

@@ -49,6 +49,7 @@ class PerformanceTest {
         assertUnder(50, "insert next") { Queue.insertNext(ids, ids[100], chosen.toList()) }
         assertUnder(50, "move") { Queue.move(ids, chosen, 1) }
         assertUnder(50, "remove") { Queue.remove(ids, chosen) }
+        assertUnder(50, "put back") { Queue.putBack(Queue.remove(ids, chosen), ids, chosen) }
     }
 
     @Test
@@ -57,6 +58,14 @@ class PerformanceTest {
         for (term in listOf("track 42", "artist 1", "zzz", "")) {
             val query = Query(Grouping.Songs, term = term)
             assertUnder(100, "search \"$term\"") { browse(songs, emptyList(), query, order) }
+        }
+    }
+
+    @Test
+    fun sortingTheWholeLibraryByNameTakesUnderTwoHundredMilliseconds() {
+        val query = Query(Grouping.Songs)
+        assertUnder(200, "sort by title") {
+            browse(songs, emptyList(), query, SortOrder(Sort.Title, false))
         }
     }
 
