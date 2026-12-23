@@ -1,25 +1,24 @@
 package dev.mono.ui
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import dev.mono.Message
-import dev.mono.Notice
-import dev.mono.Notices
-import dev.mono.R
 import dev.mono.core.Grouping
 import dev.mono.core.Page
 import dev.mono.core.Playlist
 import dev.mono.core.Query
-import dev.mono.core.Queue
 import dev.mono.core.Scope
 import dev.mono.core.Selection
 import dev.mono.core.Song
+import dev.mono.core.Sort
 import dev.mono.core.SortOrder
 import dev.mono.core.browse
 import dev.mono.data.Accent
 import dev.mono.data.DarkBackground
 import dev.mono.data.Density
+import dev.mono.data.LINGER_MS
 import dev.mono.data.Library
+import dev.mono.data.Playlists
 import dev.mono.data.Root
 import dev.mono.data.Settings
 import dev.mono.data.SettingsStore
@@ -31,11 +30,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
 data class Search(val active: Boolean = false, val term: String = "", val global: Boolean = false)
 
@@ -48,9 +47,9 @@ data class Picking(val active: Boolean = false, val selection: Selection = Selec
  */
 class LibraryViewModel(
     private val library: Library,
+    private val lists: Playlists,
     private val store: SettingsStore,
     private val player: PlayerClient,
-    private val notices: Notices,
 ) : ViewModel() {
     val settings: StateFlow<Settings?> =
         store.settings.stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -59,30 +58,27 @@ class LibraryViewModel(
     private val searching = MutableStateFlow(Search())
     private val picked = MutableStateFlow(Picking())
     private var anchorRestored = false
-    private val scrolled = HashMap<String, Int>()
+    private val scrolled = HashMap<ListKey, Spot>()
 
     val search: StateFlow<Search> = searching.asStateFlow()
     val picking: StateFlow<Picking> = picked.asStateFlow()
     val roots = library.roots
     val scan = library.scan
 
-    val playlists: StateFlow<List<Playlist>> =
-        library.playlists.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-
-    private val index: StateFlow<Map<Long, Song>> =
-        library.index.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+    val playlists = lists.all
 
     /** Whether the library holds any song at all, before filters. `null` until it has been read. */
     val hasSongs: StateFlow<Boolean?> =
         library.songs
             .map { songs -> songs?.any { it.available } }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(LINGER_MS), null)
 
     val page: StateFlow<Page?> =
         combine(
                 library.songs.filterNotNull(),
-                library.playlists,
-                settings.filterNotNull(),
+                lists.all.filterNotNull(),
+                // Where the listener left the list does not change what is in it.
+                settings.filterNotNull().map { it.copy(anchor = null) }.distinctUntilChanged(),
                 opened,
                 searching,
             ) { songs, playlists, settings, opened, search ->
@@ -98,14 +94,14 @@ class LibraryViewModel(
                 browse(visible, playlists, query, settings.sortFor(query.scope))
             }
             .flowOn(Dispatchers.Default)
-            .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(LINGER_MS), null)
 
     /** Whether Back has something to undo in the library. */
     val canGoBack: StateFlow<Boolean> =
         combine(searching, opened, picked) { search, opened, picking ->
                 search.active || opened != null || picking.active
             }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(LINGER_MS), false)
 
     fun back() {
         when {
@@ -118,22 +114,22 @@ class LibraryViewModel(
     fun setGrouping(grouping: Grouping) {
         opened.value = null
         closeSearch()
-        viewModelScope.launch { store.setGrouping(grouping) }
+        store.setGrouping(grouping)
     }
 
     fun open(key: String) {
         opened.value = key
     }
 
-    fun setSort(scope: Scope, order: SortOrder) {
-        viewModelScope.launch { store.setSort(scope, order) }
-    }
+    fun setSort(scope: Scope, order: SortOrder) = store.setSort(scope, order)
 
     fun openSearch() {
         searching.value = Search(active = true)
     }
 
     fun setTerm(term: String) {
+        // The rows of the last search mean nothing in the next one.
+        scrolled.keys.removeAll { it.searching }
         searching.value = searching.value.copy(term = term)
     }
 
@@ -145,21 +141,21 @@ class LibraryViewModel(
         searching.value = Search()
     }
 
-    fun scrollIndex(viewKey: String, page: Page): Int {
-        scrolled[viewKey]?.let {
+    /** Where [page] should open: where it was left, or for the first list, where the app was. */
+    fun spot(page: Page): Spot {
+        scrolled[page.listKey()]?.let {
             return it
         }
         val anchor = settings.value?.anchor
-        if (anchorRestored || anchor == null || !page.isResting()) return 0
+        if (anchorRestored || anchor == null || !page.isResting()) return Spot()
         anchorRestored = true
-        return page.itemKeys().indexOf(anchor).coerceAtLeast(0)
+        return Spot(page.itemKeys().indexOf(anchor).coerceAtLeast(0))
     }
 
-    fun leave(viewKey: String, page: Page, index: Int) {
-        scrolled[viewKey] = index
+    fun leave(page: Page, spot: Spot) {
+        scrolled[page.listKey()] = spot
         anchorRestored = true
-        if (page.isResting())
-            viewModelScope.launch { store.setAnchor(page.itemKeys().getOrNull(index)) }
+        if (page.isResting()) store.setAnchor(page.itemKeys().getOrNull(spot.index))
     }
 
     /** The list the library opens to: the saved grouping at its top level, not searching. */
@@ -183,7 +179,8 @@ class LibraryViewModel(
         picked.value = Picking()
     }
 
-    fun selectedSongs(): List<Song> = picked.value.selection.ids.mapNotNull(index.value::get)
+    fun selectedSongs(): List<Song> =
+        picked.value.selection.ids.mapNotNull(library.index.value::get)
 
     fun play(page: Page, song: Song) = player.play(page.songs.map { it.id }, song.id)
 
@@ -204,133 +201,93 @@ class LibraryViewModel(
     }
 
     fun nameTaken(name: String, except: Long?) =
-        playlists.value.any {
+        playlists.value.orEmpty().any {
             it.id.toLong() != except && it.name.equals(name.trim(), ignoreCase = true)
         }
 
     fun createPlaylist(name: String, ids: List<Long>) {
-        viewModelScope.launch {
-            library.createPlaylist(name, ids)
-            notices.post(
-                Message.plural(
-                    R.plurals.playlist_saved,
-                    ids.distinct().size,
-                    ids.distinct().size,
-                    name.trim(),
-                )
-            )
-        }
+        lists.create(name, ids)
         clearSelection()
     }
 
-    fun renamePlaylist(id: Long, name: String) {
-        viewModelScope.launch { library.renamePlaylist(id, name) }
-    }
+    fun renamePlaylist(id: Long, name: String) = lists.rename(id, name)
 
     fun deletePlaylist(id: Long) {
         opened.value = null
-        viewModelScope.launch { library.deletePlaylist(id) }
+        lists.delete(id)
     }
 
     fun addToPlaylist(playlist: Playlist, ids: List<Long>) {
-        viewModelScope.launch {
-            library.editPlaylist(playlist.id.toLong()) { it + ids }
-            notices.post(
-                Message.plural(R.plurals.playlist_added, ids.size, ids.size, playlist.name)
-            )
-        }
+        lists.add(playlist, ids)
         clearSelection()
     }
 
     fun removeFromPlaylist(playlistId: String, ids: Set<Long>) {
-        val id = playlistId.toLong()
-        viewModelScope.launch {
-            val before = library.editPlaylist(id) { songs -> songs.filterNot { it in ids } }
-            notices.post(
-                Notice(
-                    Message.plural(R.plurals.playlist_removed, ids.size, ids.size),
-                    Message.of(R.string.undo),
-                ) {
-                    viewModelScope.launch { library.editPlaylist(id) { before } }
-                }
-            )
-        }
+        lists.remove(playlistId.toLong(), ids)
         clearSelection()
     }
 
-    fun movePlaylistItems(playlistId: String, ids: Set<Long>, delta: Int) {
-        viewModelScope.launch {
-            library.editPlaylist(playlistId.toLong()) { Queue.move(it, ids, delta) }
-        }
+    fun movePlaylistItems(page: Page, ids: Set<Long>, delta: Int) {
+        val playlist = page.opened ?: return
+        val shown = page.songs.mapTo(hashSetOf()) { it.id }
+        lists.move(playlist.key.toLong(), shown, ids, delta)
+    }
+
+    /** Drops [held] above [anchor], with the rest of the selection when it is part of that. */
+    fun dropPlaylistItem(page: Page, held: Long, anchor: Long?) {
+        val playlist = page.opened ?: return
+        val chosen = picked.value.selection.ids
+        lists.place(playlist.key.toLong(), if (held in chosen) chosen else setOf(held), anchor)
     }
 
     fun deleteSelected() {
         val songs = selectedSongs()
         clearSelection()
-        viewModelScope.launch {
-            val outcome = library.deleteFiles(songs)
-            if (outcome.removed.isNotEmpty()) player.remove(outcome.removed.toSet())
-            notices.post(
-                when {
-                    outcome.denied > 0 ->
-                        Message.plural(
-                            R.plurals.delete_denied,
-                            outcome.denied,
-                            outcome.removed.size,
-                            outcome.denied,
-                        )
-                    outcome.failed > 0 ->
-                        Message.plural(
-                            R.plurals.delete_failed,
-                            outcome.failed,
-                            outcome.removed.size,
-                            outcome.failed,
-                        )
-                    else ->
-                        Message.plural(
-                            R.plurals.delete_done,
-                            outcome.removed.size,
-                            outcome.removed.size,
-                        )
-                }
-            )
-        }
+        library.deleteFiles(songs, player::remove)
     }
 
     fun scanFolders() = library.scan()
 
     fun cancelScan() = library.cancelScan()
 
-    fun addFolder(uri: android.net.Uri) {
-        viewModelScope.launch { library.addRoot(uri) }
-    }
+    fun addFolder(uri: Uri) = library.addRoot(uri)
 
-    fun removeFolder(root: Root) {
-        viewModelScope.launch { library.removeRoot(root) }
-    }
+    fun removeFolder(root: Root) = library.removeRoot(root)
 
-    fun setTheme(value: ThemeMode) = launch { store.setTheme(value) }
+    fun setTheme(value: ThemeMode) = store.setTheme(value)
 
-    fun setDarkBackground(value: DarkBackground) = launch { store.setDarkBackground(value) }
+    fun setDarkBackground(value: DarkBackground) = store.setDarkBackground(value)
 
-    fun setAccent(value: Accent) = launch { store.setAccent(value) }
+    fun setAccent(value: Accent) = store.setAccent(value)
 
-    fun setDensity(value: Density) = launch { store.setDensity(value) }
+    fun setDensity(value: Density) = store.setDensity(value)
 
-    fun setMinimumSeconds(value: Int) = launch { store.setMinimumSeconds(value) }
-
-    private fun launch(block: suspend () -> Unit) {
-        viewModelScope.launch { block() }
-    }
+    fun setMinimumSeconds(value: Int) = store.setMinimumSeconds(value)
 }
+
+/** A place in a list: its first visible row, and how far that row is scrolled off the top. */
+data class Spot(val index: Int = 0, val offset: Int = 0)
+
+/** Identifies a list, so each one remembers its own [Spot]. */
+data class ListKey(
+    val grouping: Grouping,
+    val opened: String?,
+    val global: Boolean,
+    val searching: Boolean,
+    val order: SortOrder,
+)
+
+fun Page.listKey() =
+    ListKey(query.grouping, query.opened, query.global, query.term.isNotEmpty(), order)
 
 /** Stable keys for a page's rows, used for list identity and to remember where the listener was. */
 fun Page.itemKeys(): List<String> =
     if (grouped) groups.map { "g:${it.key}" } else songs.map { "s:${it.id}" }
 
-/**
- * Identifies a list so each one remembers its own scroll position. The search term is left out on
- * purpose.
- */
-fun Page.viewKey(order: SortOrder) =
-    "${query.grouping}|${query.opened}|${query.global}|${query.term.isNotEmpty()}|${order.sort}|${order.descending}"
+/** Whether the rows are a playlist in its own order, so moving one means something. */
+fun Page.reorderable() =
+    query.grouping == Grouping.Playlist &&
+        opened != null &&
+        !query.global &&
+        query.term.isEmpty() &&
+        order == SortOrder(Sort.Saved, descending = false)

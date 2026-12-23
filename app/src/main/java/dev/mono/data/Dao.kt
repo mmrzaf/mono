@@ -29,6 +29,8 @@ interface LibraryDao {
 
     @Query("SELECT songId, plays FROM songs") suspend fun plays(): List<SongPlays>
 
+    @Query("SELECT songId FROM songs") suspend fun songIds(): List<Long>
+
     @Query("SELECT songId, identity FROM songs") suspend fun keys(): List<SongKey>
 
     @Upsert suspend fun upsertSongs(rows: List<SongRow>)
@@ -65,6 +67,9 @@ interface LibraryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun addRootSongs(rows: List<RootSongRow>)
 
+    @Query("SELECT EXISTS(SELECT 1 FROM playlists WHERE playlistId = :id)")
+    suspend fun hasPlaylist(id: Long): Boolean
+
     @Query("SELECT * FROM playlists ORDER BY name COLLATE NOCASE, playlistId")
     fun playlists(): Flow<List<PlaylistRow>>
 
@@ -89,6 +94,8 @@ interface LibraryDao {
 @Dao
 interface PlaybackDao {
     @Query("SELECT songId FROM queue_items ORDER BY ordinal") suspend fun queue(): List<Long>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM queue_items)") suspend fun hasQueue(): Boolean
 
     @Query("DELETE FROM queue_items") suspend fun clearQueue()
 
