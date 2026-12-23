@@ -20,6 +20,9 @@ sealed interface Command {
 
     class Move(val ids: Set<Long>, val delta: Int) : Command
 
+    /** Gathers [ids] right before [anchor], or at the end when it is null. */
+    class Place(val ids: Set<Long>, val anchor: Long?) : Command
+
     class Remove(val ids: Set<Long>) : Command
 
     class Jump(val id: Long) : Command
@@ -31,6 +34,7 @@ object Commands {
     private const val RESHUFFLE = "dev.mono.RESHUFFLE"
     private const val PLAY_NEXT = "dev.mono.PLAY_NEXT"
     private const val MOVE = "dev.mono.MOVE"
+    private const val PLACE = "dev.mono.PLACE"
     private const val REMOVE = "dev.mono.REMOVE"
     private const val JUMP = "dev.mono.JUMP"
     private const val IDS = "ids"
@@ -38,9 +42,10 @@ object Commands {
     private const val SHUFFLE = "shuffle"
     private const val DELTA = "delta"
     private const val ID = "id"
+    private const val ANCHOR = "anchor"
 
     val all =
-        listOf(PLAY, RESHUFFLE, PLAY_NEXT, MOVE, REMOVE, JUMP).map {
+        listOf(PLAY, RESHUFFLE, PLAY_NEXT, MOVE, PLACE, REMOVE, JUMP).map {
             SessionCommand(it, Bundle.EMPTY)
         }
 
@@ -62,6 +67,12 @@ object Commands {
                         putLongArray(IDS, command.ids.toLongArray())
                         putInt(DELTA, command.delta)
                     }
+            is Command.Place ->
+                PLACE to
+                    Bundle().apply {
+                        putLongArray(IDS, command.ids.toLongArray())
+                        command.anchor?.let { putLong(ANCHOR, it) }
+                    }
             is Command.Remove ->
                 REMOVE to Bundle().apply { putLongArray(IDS, command.ids.toLongArray()) }
             is Command.Jump -> JUMP to Bundle().apply { putLong(ID, command.id) }
@@ -79,6 +90,11 @@ object Commands {
             RESHUFFLE -> Command.Reshuffle
             PLAY_NEXT -> Command.PlayNext(ids())
             MOVE -> Command.Move(ids().toSet(), args.getInt(DELTA))
+            PLACE ->
+                Command.Place(
+                    ids().toSet(),
+                    if (args.containsKey(ANCHOR)) args.getLong(ANCHOR) else null,
+                )
             REMOVE -> Command.Remove(ids().toSet())
             JUMP -> Command.Jump(args.getLong(ID))
             else -> null

@@ -44,7 +44,8 @@ class PlayerClient(private val context: Context) {
     fun connect() {
         if (connecting != null) return
         val token = SessionToken(context, ComponentName(context, Playback::class.java))
-        val future = MediaController.Builder(context, token).buildAsync()
+        val future =
+            MediaController.Builder(context, token).setListener(Disconnection()).buildAsync()
         connecting = future
         future.addListener(
             {
@@ -61,11 +62,19 @@ class PlayerClient(private val context: Context) {
 
     /** Drops the connection. Playback itself continues in the service. */
     fun release() {
+        val future = connecting
         controller?.removeListener(listener)
-        connecting?.let { MediaController.releaseFuture(it) }
         connecting = null
         controller = null
+        future?.let { MediaController.releaseFuture(it) }
         current.value = PlayerState()
+    }
+
+    /** The system can end the service on its own. The next command or screen connects again. */
+    private inner class Disconnection : MediaController.Listener {
+        override fun onDisconnected(controller: MediaController) {
+            if (controller === this@PlayerClient.controller) release()
+        }
     }
 
     private fun attach(attached: MediaController) {
@@ -93,7 +102,12 @@ class PlayerClient(private val context: Context) {
     }
 
     private fun run(action: (MediaController) -> Unit) {
-        controller?.let(action) ?: waiting.addLast(action)
+        controller?.let {
+            action(it)
+            return
+        }
+        waiting.addLast(action)
+        connect()
     }
 
     private fun send(command: Command) = run {
@@ -109,6 +123,8 @@ class PlayerClient(private val context: Context) {
     fun playNext(ids: List<Long>) = send(Command.PlayNext(ids))
 
     fun move(ids: Set<Long>, delta: Int) = send(Command.Move(ids, delta))
+
+    fun place(ids: Set<Long>, anchor: Long?) = send(Command.Place(ids, anchor))
 
     fun remove(ids: Set<Long>) = send(Command.Remove(ids))
 

@@ -9,7 +9,9 @@ class ListeningTest {
     fun countsAfterThirtySecondsOfALongSong() {
         val listening = Listening()
         repeat(29) { assertFalse(listening.listen(1_000, 300_000)) }
+        assertFalse(listening.counted)
         assertTrue(listening.listen(1_000, 300_000))
+        assertTrue(listening.counted)
         assertFalse(listening.listen(1_000, 300_000))
     }
 

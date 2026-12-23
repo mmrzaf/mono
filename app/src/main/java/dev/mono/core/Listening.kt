@@ -6,7 +6,10 @@ package dev.mono.core
  */
 class Listening {
     private var heard = 0L
-    private var counted = false
+
+    /** Whether this play has counted, so there is nothing left to measure. */
+    var counted = false
+        private set
 
     fun reset() {
         heard = 0
