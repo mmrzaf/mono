@@ -1,7 +1,6 @@
 package dev.mono.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,35 +9,32 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.RepeatOne
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -46,7 +42,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,13 +54,16 @@ import kotlinx.coroutines.launch
 
 /** Height the title, controls and a few queue rows need; the artwork gets the rest. */
 private val CONTROLS_AND_QUEUE = 460.dp
+/** The same beside the queue, where only the title and controls need room. */
+private val CONTROLS = 300.dp
 private val MAX_ART = 280.dp
 private val MIN_ART = 96.dp
+private val TWO_PANES = 600.dp
 
-/** The player block and the queue header come before the first queue row in the list. */
-private const val QUEUE_START = 2
+/** The rows before the first song: the queue header, and above that the player when stacked. */
+private const val BESIDE = 1
+private const val STACKED = 2
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PlayerScreen(
     now: NowPlaying,
@@ -79,85 +77,95 @@ fun PlayerScreen(
     onClose: () -> Unit,
 ) {
     var chosen by remember { mutableStateOf(emptySet<Long>()) }
+    // Songs can leave the queue while they are selected.
+    LaunchedEffect(now.queue) {
+        if (chosen.isNotEmpty())
+            chosen = now.queue.map { it.id }.filterTo(HashSet()) { it in chosen }
+    }
     var naming by remember { mutableStateOf<List<Long>?>(null) }
     var adding by remember { mutableStateOf<List<Long>?>(null) }
     BackHandler { if (chosen.isEmpty()) onClose() else chosen = emptySet() }
-    val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val queue by rememberUpdatedState(now.queue)
-    val compact by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        // The artwork takes whatever height the controls and a few queue rows leave over.
-        val art =
-            (maxHeight - CONTROLS_AND_QUEUE).coerceAtMost(MAX_ART).coerceAtMost(maxWidth - 64.dp)
-        Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconAction(
-                    Icons.Rounded.KeyboardArrowDown,
-                    stringResource(R.string.collapse_player),
-                    onClick = onClose,
-                )
-                Spacer(Modifier.weight(1f))
-                OverflowMenu(
-                    listOf(
-                        MenuEntry(stringResource(R.string.save_queue_as_playlist)) {
-                            naming = queue.map { it.id }
-                        }
-                    )
-                )
+    fun chosenSongs() = queue.filter { it.id in chosen }
+    val header: @Composable () -> Unit = {
+        QueueHeader(
+            chosen = chosen,
+            canShuffle = now.queue.size > 1,
+            player = player,
+            clear = { chosen = emptySet() },
+            onAdd = { adding = chosenSongs().map { it.id } },
+            onShare = { share(context, chosenSongs()) },
+        )
+    }
+
+    // Opaque, because it slides over the library.
+    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        val beside = maxWidth > maxHeight && maxWidth >= TWO_PANES
+        val spare = maxHeight - if (beside) CONTROLS else CONTROLS_AND_QUEUE
+        val width = if (beside) maxWidth / 2 else maxWidth
+        val art = spare.coerceAtMost(MAX_ART).coerceAtMost(width - 64.dp)
+        key(beside) {
+            val list = rememberLazyListState()
+            val before = if (beside) BESIDE else STACKED
+
+            suspend fun showCurrent() {
+                val index = queue.indexOfFirst { it.id == song.id }
+                if (index >= 0) list.center(before + index)
             }
-            if (compact) {
-                MiniPlayer(
+            val block: @Composable () -> Unit = {
+                PlayerBlock(
                     now,
                     song,
                     player,
-                    openLabel = stringResource(R.string.show_player),
-                    onOpen = { scope.launch { list.animateScrollToItem(0) } },
+                    art,
+                    onAdd = { adding = listOf(song.id) },
+                    onShowInQueue = { scope.launch { showCurrent() } },
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
-            LazyColumn(Modifier.weight(1f), state = list) {
-                item(key = "player") {
-                    PlayerBlock(
-                        now = now,
-                        song = song,
-                        player = player,
-                        art = art,
-                        onShowInQueue = {
-                            scope.launch {
-                                val index = queue.indexOfFirst { it.id == song.id }
-                                if (index >= 0) list.center(QUEUE_START + index)
-                            }
-                        },
-                    )
-                }
-                stickyHeader(key = "queue") {
-                    QueueHeader(
-                        chosen = chosen,
-                        canShuffle = now.queue.size > 1,
-                        hasPlaylists = playlists.isNotEmpty(),
-                        player = player,
-                        clear = { chosen = emptySet() },
-                        onSave = { naming = queue.filter { it.id in chosen }.map { it.id } },
-                        onAdd = { adding = queue.filter { it.id in chosen }.map { it.id } },
-                        onShare = { share(context, queue.filter { it.id in chosen }) },
-                    )
-                }
-                items(now.queue, key = { it.id }) { entry ->
-                    val toggle = {
-                        chosen = if (entry.id in chosen) chosen - entry.id else chosen + entry.id
+            val songs: @Composable (Modifier, LazyListScope.() -> Unit) -> Unit = { modifier, top ->
+                QueueList(
+                    queue = now.queue,
+                    current = song.id,
+                    chosen = chosen,
+                    rowHeight = rowHeight,
+                    list = list,
+                    player = player,
+                    onChoose = { chosen = it },
+                    header = header,
+                    modifier = modifier,
+                    top = top,
+                )
+            }
+            Column(Modifier.fillMaxSize()) {
+                TopRow(onClose) { naming = queue.map { it.id } }
+                if (beside) {
+                    LaunchedEffect(Unit) { showCurrent() }
+                    Row(Modifier.weight(1f)) {
+                        Column(
+                            Modifier.weight(1f)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            block()
+                        }
+                        songs(Modifier.weight(1f)) {}
                     }
-                    SongRow(
-                        song = entry,
-                        height = rowHeight,
-                        current = entry.id == song.id,
-                        picking = chosen.isNotEmpty(),
-                        selected = entry.id in chosen,
-                        onClick = { if (chosen.isEmpty()) player.jump(entry.id) else toggle() },
-                        onLongClick = toggle,
-                    )
+                } else {
+                    val compact by remember { derivedStateOf { list.firstVisibleItemIndex > 0 } }
+                    if (compact) {
+                        MiniPlayer(
+                            now,
+                            song,
+                            player,
+                            openLabel = stringResource(R.string.show_player),
+                            onOpen = { scope.launch { list.animateScrollToItem(0) } },
+                        )
+                    }
+                    songs(Modifier.weight(1f)) { item(key = "player") { block() } }
                 }
             }
         }
@@ -168,25 +176,49 @@ fun PlayerScreen(
             taken = nameTaken,
             onSave = {
                 onCreatePlaylist(it, ids)
-                chosen = emptySet()
                 naming = null
             },
             onDismiss = { naming = null },
         )
     }
     adding?.let { ids ->
-        PlaylistPicker(
+        fun done() {
+            chosen = emptySet()
+            adding = null
+        }
+        AddToPlaylist(
+            ids,
             playlists,
-            onPick = {
-                onAddToPlaylist(it, ids)
-                chosen = emptySet()
-                adding = null
+            nameTaken,
+            onCreate = {
+                onCreatePlaylist(it, ids)
+                done()
             },
-            onNew = {
-                adding = null
-                naming = ids
+            onAdd = {
+                onAddToPlaylist(it, ids)
+                done()
             },
             onDismiss = { adding = null },
+        )
+    }
+}
+
+@Composable
+private fun TopRow(onClose: () -> Unit, onSaveQueue: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = ICON_EDGE),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconAction(
+            Icons.Rounded.KeyboardArrowDown,
+            stringResource(R.string.collapse_player),
+            onClick = onClose,
+        )
+        Spacer(Modifier.weight(1f))
+        OverflowMenu(
+            listOf(
+                MenuEntry(stringResource(R.string.save_queue_as_playlist), onClick = onSaveQueue)
+            )
         )
     }
 }
@@ -197,6 +229,7 @@ private fun PlayerBlock(
     song: Song,
     player: PlayerClient,
     art: Dp,
+    onAdd: () -> Unit,
     onShowInQueue: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -215,6 +248,7 @@ private fun PlayerBlock(
                             onClick = onShowInQueue,
                         ),
             )
+            AddToPlaylistButton(onClick = onAdd)
             RepeatToggle(now.repeatOne) { player.setRepeatOne(!now.repeatOne) }
         }
         Column(
@@ -224,10 +258,7 @@ private fun PlayerBlock(
             Seek(song, now.playing, player)
             Transport(now.playing, player, large = true)
         }
-        HorizontalDivider(
-            Modifier.padding(top = 12.dp),
-            color = MaterialTheme.colorScheme.outlineVariant,
-        )
+        Spacer(Modifier.height(12.dp))
     }
 }
 
@@ -251,78 +282,10 @@ private fun RepeatToggle(on: Boolean, onToggle: () -> Unit) {
 
 @Composable
 private fun Seek(song: Song, playing: Boolean, player: PlayerClient) {
-    val position = rememberPosition(player, playing, song.id)
-    SeekBar(song, position, player, rail = 4.dp, thumb = 7.dp)
+    val playhead = rememberPlayhead(player, playing, song.id)
+    SeekBar(song, playhead, player, rail = 4.dp, thumb = 7.dp)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(clock(position.longValue), fontSize = 13.sp)
+        Text(clock(playhead.shown), fontSize = 13.sp)
         Text(clock(song.duration), fontSize = 13.sp)
-    }
-}
-
-@Composable
-private fun QueueHeader(
-    chosen: Set<Long>,
-    canShuffle: Boolean,
-    hasPlaylists: Boolean,
-    player: PlayerClient,
-    clear: () -> Unit,
-    onSave: () -> Unit,
-    onAdd: () -> Unit,
-    onShare: () -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background)
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (chosen.isEmpty()) {
-            Text(
-                stringResource(R.string.queue),
-                Modifier.weight(1f).padding(start = 6.dp),
-                fontWeight = FontWeight.Bold,
-                fontSize = 18.sp,
-            )
-            IconAction(
-                Icons.Rounded.Shuffle,
-                stringResource(R.string.shuffle_queue),
-                enabled = canShuffle,
-                onClick = player::shuffleQueue,
-            )
-        } else {
-            IconAction(Icons.Rounded.Close, stringResource(R.string.cancel), onClick = clear)
-            Text(chosen.size.toString(), Modifier.weight(1f), fontWeight = FontWeight.Bold)
-            IconAction(Icons.Rounded.ArrowUpward, stringResource(R.string.move_up)) {
-                player.move(chosen, -1)
-            }
-            IconAction(Icons.Rounded.ArrowDownward, stringResource(R.string.move_down)) {
-                player.move(chosen, 1)
-            }
-            IconAction(
-                Icons.Rounded.RemoveCircleOutline,
-                stringResource(R.string.remove_from_queue),
-            ) {
-                player.remove(chosen)
-                clear()
-            }
-            OverflowMenu(
-                buildList {
-                    add(MenuEntry(stringResource(R.string.save_as_playlist), onClick = onSave))
-                    if (hasPlaylists)
-                        add(MenuEntry(stringResource(R.string.add_to_playlist), onClick = onAdd))
-                    add(MenuEntry(stringResource(R.string.share), onClick = onShare))
-                }
-            )
-        }
-    }
-}
-
-/** Scrolls the row to the middle of the list, once more after the compact bar changed its size. */
-private suspend fun LazyListState.center(index: Int) {
-    repeat(2) {
-        val info = layoutInfo
-        val row = info.visibleItemsInfo.lastOrNull()?.size ?: 0
-        scrollToItem(index, -((info.viewportSize.height - row) / 2).coerceAtLeast(0))
-        withFrameNanos {}
     }
 }
