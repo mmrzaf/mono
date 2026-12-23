@@ -3,7 +3,6 @@ package dev.mono.ui
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -82,11 +81,14 @@ fun SongRow(
     selected: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    handle: (@Composable () -> Unit)? = null,
 ) {
     val primary = MaterialTheme.colorScheme.primary
     val playing = stringResource(R.string.playing)
     Row(
-        Modifier.fillMaxWidth()
+        modifier
+            .fillMaxWidth()
             .padding(horizontal = 8.dp)
             .heightIn(min = height.dp)
             .clip(RoundedCornerShape(8.dp))
@@ -112,8 +114,23 @@ fun SongRow(
         }
         SongTitle(song, modifier = Modifier.weight(1f))
         Text(clock(song.duration), Modifier.padding(start = 8.dp), fontSize = 14.sp)
+        handle?.invoke()
     }
 }
+
+/** A song row as it looks while it is dragged. */
+@Composable
+fun HeldSong(song: Song, height: Int, selected: Boolean) =
+    SongRow(
+        song,
+        height,
+        current = false,
+        picking = true,
+        selected = selected,
+        onClick = {},
+        onLongClick = {},
+        handle = { DragMark(Modifier.size(48.dp)) },
+    )
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -130,12 +147,11 @@ fun GroupRow(
         Modifier.fillMaxWidth()
             .heightIn(min = height.dp)
             .combinedClickable(onClick = onOpen, onLongClick = onToggle)
-            .padding(horizontal = 14.dp),
+            .padding(start = if (picking) ICON_EDGE else KEYLINE, end = KEYLINE),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (picking) Marker(selectedCount, group.songs.size, onToggle)
         BidiText(name, Modifier.weight(1f), fontWeight = FontWeight.Medium)
-        Text(group.songs.size.toString(), fontSize = 14.sp)
+        Text(group.songs.size.toString(), Modifier.padding(start = 8.dp), fontSize = 14.sp)
     }
 }

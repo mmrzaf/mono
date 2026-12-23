@@ -4,15 +4,19 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
@@ -21,6 +25,8 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -39,10 +45,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.mono.R
 import dev.mono.core.Grouping
@@ -50,13 +59,12 @@ import dev.mono.core.Page
 import dev.mono.core.Playlist
 import dev.mono.core.Sort
 import dev.mono.core.SortOrder
+import dev.mono.core.landmark
 import dev.mono.data.ScanState
 import dev.mono.data.Settings
 import dev.mono.playback.PlayerClient
 
 private sealed interface Dialog {
-    class NewPlaylist(val ids: List<Long>) : Dialog
-
     class AddTo(val ids: List<Long>) : Dialog
 
     class Rename(val id: Long, val name: String) : Dialog
@@ -72,6 +80,7 @@ fun LibraryScreen(
     now: NowPlaying,
     player: PlayerClient,
     settings: Settings,
+    snackbar: SnackbarHostState,
     onOpenPlayer: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -95,17 +104,15 @@ fun LibraryScreen(
     LaunchedEffect(current) {
         if (current != null && current.query.opened != null && current.opened == null) model.back()
     }
-    val order = current?.let { settings.sortFor(it.query.scope) }
     fun scanOrChoose() = if (roots.isEmpty()) chooseFolder.launch(null) else model.scanFolders()
 
     Column(Modifier.fillMaxSize()) {
-        if (picking.active) SelectionBar(model, current, order, picking, playlists) { dialog = it }
+        if (picking.active) SelectionBar(model, current, picking) { dialog = it }
         if (search.active) SearchBar(model, search)
-        else if (current != null && order != null)
+        else if (current != null)
             BrowseBar(
                 model = model,
                 page = current,
-                order = order,
                 picking = picking.active,
                 scanning = scan is ScanState.Running,
                 onRename = { id, name -> dialog = Dialog.Rename(id, name) },
@@ -114,7 +121,7 @@ fun LibraryScreen(
                 onSettings = onOpenSettings,
             )
         (scan as? ScanState.Running)?.let { ScanProgress(it.found, model::cancelScan) }
-        Column(Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 current == null || hasSongs == null -> Unit
                 hasSongs == false && !search.active ->
@@ -124,33 +131,28 @@ fun LibraryScreen(
                         onChoose = { chooseFolder.launch(null) },
                         onScan = model::scanFolders,
                     )
-                order != null ->
-                    LibraryList(model, current, order, picking, search.term, settings, now)
+                else -> LibraryList(model, current, picking, settings, now)
             }
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }
         if (picking.active) SelectionActions(model, picking.selection.size)
         now.song?.let { MiniPlayer(now, it, player, onOpenPlayer) }
     }
 
     when (val shown = dialog) {
-        is Dialog.NewPlaylist ->
-            NameDialog(
-                "",
-                { model.nameTaken(it, null) },
-                {
+        is Dialog.AddTo ->
+            AddToPlaylist(
+                shown.ids,
+                playlists.orEmpty(),
+                nameTaken = { model.nameTaken(it, null) },
+                onCreate = {
                     model.createPlaylist(it, shown.ids)
                     dialog = null
                 },
-                { dialog = null },
-            )
-        is Dialog.AddTo ->
-            PlaylistPicker(
-                playlists,
-                onPick = {
+                onAdd = {
                     model.addToPlaylist(it, shown.ids)
                     dialog = null
                 },
-                onNew = { dialog = Dialog.NewPlaylist(shown.ids) },
                 onDismiss = { dialog = null },
             )
         is Dialog.Rename ->
@@ -193,7 +195,6 @@ fun LibraryScreen(
 private fun BrowseBar(
     model: LibraryViewModel,
     page: Page,
-    order: SortOrder,
     picking: Boolean,
     scanning: Boolean,
     onRename: (Long, String) -> Unit,
@@ -206,10 +207,12 @@ private fun BrowseBar(
     val playlist =
         if (page.query.grouping == Grouping.Playlist && opened != null) page.opened else null
     val sortButton: @Composable (Modifier) -> Unit = { modifier ->
-        SortButton(order, scope.sorts, modifier) { model.setSort(scope, it) }
+        SortButton(page.order, scope.sorts, modifier) { model.setSort(scope, it) }
     }
     Row(
-        Modifier.fillMaxWidth().padding(start = 12.dp),
+        // A text button brings part of the margin with it.
+        Modifier.fillMaxWidth()
+            .padding(start = if (opened != null) ICON_EDGE else 8.dp, end = ICON_EDGE),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (opened != null) {
@@ -220,6 +223,7 @@ private fun BrowseBar(
                 page.opened?.name?.ifBlank { stringResource(R.string.unknown) }.orEmpty(),
                 Modifier.weight(1f),
                 fontWeight = FontWeight.Bold,
+                maxLines = 2,
             )
             sortButton(Modifier.widthIn(max = 160.dp))
         } else {
@@ -310,23 +314,36 @@ private fun SortButton(
 
 @Composable
 private fun SearchBar(model: LibraryViewModel, search: Search) {
+    // The field owns its text: a round trip through the view model could drop fast keystrokes.
+    var term by remember { mutableStateOf(search.term) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    // Coming back from the player to a search in progress should not raise the keyboard again.
+    LaunchedEffect(Unit) { if (term.isEmpty()) focus.requestFocus() }
     Row(
-        Modifier.fillMaxWidth().padding(end = 12.dp),
+        Modifier.fillMaxWidth().padding(start = ICON_EDGE, end = KEYLINE),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconAction(Icons.Rounded.Close, stringResource(R.string.close_search)) { model.back() }
         TextField(
-            search.term,
-            model::setTerm,
+            term,
+            {
+                term = it
+                model.setTerm(it)
+            },
             Modifier.weight(1f).focusRequester(focus),
             placeholder = { Text(stringResource(R.string.search_music)) },
             singleLine = true,
         )
     }
-    Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(search.global, model::setGlobal)
+    Row(
+        Modifier.fillMaxWidth()
+            .toggleable(search.global, role = Role.Checkbox, onValueChange = model::setGlobal)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = KEYLINE),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(search.global, onCheckedChange = null)
         Text(stringResource(R.string.search_all_music))
     }
 }
@@ -335,45 +352,32 @@ private fun SearchBar(model: LibraryViewModel, search: Search) {
 private fun SelectionBar(
     model: LibraryViewModel,
     page: Page?,
-    order: SortOrder?,
     picking: Picking,
-    playlists: List<Playlist>,
     show: (Dialog) -> Unit,
 ) {
     val context = LocalContext.current
     val ids = picking.selection.ids.toList()
     val playlist = page?.query?.takeIf { it.grouping == Grouping.Playlist && !it.global }?.opened
-    val reorderable =
-        playlist.takeIf {
-            page != null &&
-                page.query.term.isEmpty() &&
-                order != null &&
-                order.sort == Sort.Saved &&
-                !order.descending
-        }
+    val reorderable = page?.takeIf { it.reorderable() }
     val selectAll = stringResource(R.string.select_all)
-    val savePlaylist = stringResource(R.string.save_as_playlist)
-    val addToPlaylist = stringResource(R.string.add_to_playlist)
     val shareLabel = stringResource(R.string.share)
     val removeLabel = stringResource(R.string.remove_from_playlist)
     val up = stringResource(R.string.move_up)
     val down = stringResource(R.string.move_down)
     val clear = stringResource(R.string.clear_selection)
     val delete = stringResource(R.string.delete_files)
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.padding(horizontal = ICON_EDGE), verticalAlignment = Alignment.CenterVertically) {
         IconAction(Icons.Rounded.Close, clear) { model.clearSelection() }
         Text(
             plural(R.plurals.selected_count, ids.size, ids.size),
             Modifier.weight(1f),
             fontWeight = FontWeight.Bold,
         )
+        AddToPlaylistButton(enabled = ids.isNotEmpty()) { show(Dialog.AddTo(ids)) }
         OverflowMenu(
             buildList {
                 add(MenuEntry(selectAll) { model.selectAll(page?.songs.orEmpty()) })
                 if (ids.isNotEmpty()) {
-                    add(MenuEntry(savePlaylist) { show(Dialog.NewPlaylist(ids)) })
-                    if (playlists.isNotEmpty())
-                        add(MenuEntry(addToPlaylist) { show(Dialog.AddTo(ids)) })
                     add(MenuEntry(shareLabel) { share(context, model.selectedSongs()) })
                     if (playlist != null)
                         add(
@@ -387,7 +391,6 @@ private fun SelectionBar(
                             MenuEntry(down) { model.movePlaylistItems(reorderable, ids.toSet(), 1) }
                         )
                     }
-                    add(MenuEntry(clear) { model.clearSelection() })
                     add(MenuEntry(delete, destructive = true) { show(Dialog.DeleteFiles) })
                 }
             }
@@ -401,7 +404,7 @@ private fun SelectionActions(model: LibraryViewModel, count: Int) {
         TextButton({ model.playSelection(false) }, enabled = count > 0) {
             Text(stringResource(R.string.play))
         }
-        TextButton({ model.playSelection(true) }, enabled = count > 0) {
+        TextButton({ model.playSelection(true) }, enabled = count > 1) {
             Text(stringResource(R.string.shuffle))
         }
         TextButton(model::playSelectionNext, enabled = count > 0) {
@@ -414,7 +417,7 @@ private fun SelectionActions(model: LibraryViewModel, count: Int) {
 private fun ScanProgress(found: Int, onCancel: () -> Unit) {
     LinearProgressIndicator(Modifier.fillMaxWidth())
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
+        Modifier.fillMaxWidth().padding(start = KEYLINE, end = ICON_EDGE),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(plural(R.plurals.scanning, found, found), Modifier.weight(1f), fontSize = 13.sp)
@@ -459,13 +462,16 @@ private fun Welcome(
     }
 }
 
+private const val SONG = "s:"
+
+private fun songOf(key: Any) =
+    (key as? String)?.takeIf { it.startsWith(SONG) }?.removePrefix(SONG)?.toLongOrNull()
+
 @Composable
-private fun LibraryList(
+private fun BoxScope.LibraryList(
     model: LibraryViewModel,
     page: Page,
-    order: SortOrder,
     picking: Picking,
-    term: String,
     settings: Settings,
     now: NowPlaying,
 ) {
@@ -473,11 +479,11 @@ private fun LibraryList(
     if (empty) {
         val message =
             when {
-                term.isNotEmpty() || page.query.global -> R.string.no_matches
+                page.query.term.isNotEmpty() || page.query.global -> R.string.no_matches
                 page.query.grouping == Grouping.Playlist && page.query.opened == null ->
                     R.string.no_playlists
                 page.query.opened != null -> R.string.empty_group
-                else -> R.string.no_songs_here
+                else -> R.string.songs_all_short
             }
         Column(
             Modifier.fillMaxSize().padding(24.dp),
@@ -488,15 +494,26 @@ private fun LibraryList(
         }
         return
     }
-    val viewKey = page.viewKey(order)
     val height = settings.density.rowDp
-    key(viewKey) {
-        val list = rememberLazyListState(model.scrollIndex(viewKey, page))
+    key(page.listKey()) {
+        val start = remember { model.spot(page) }
+        val list = rememberLazyListState(start.index, start.offset)
         val latest by rememberUpdatedState(page)
-        DisposableEffect(Unit) {
-            onDispose { model.leave(viewKey, latest, list.firstVisibleItemIndex) }
+        fun leave() =
+            model.leave(latest, Spot(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset))
+        DisposableEffect(Unit) { onDispose { leave() } }
+        // The system may end a stopped app without another word.
+        LifecycleEventEffect(Lifecycle.Event.ON_STOP) { leave() }
+        var term by remember { mutableStateOf(page.query.term) }
+        LaunchedEffect(page.query.term) {
+            if (term != page.query.term) list.scrollToItem(0)
+            term = page.query.term
         }
-        LaunchedEffect(term) { if (term.isNotEmpty()) list.scrollToItem(0) }
+        val reorder =
+            rememberReorder(list, { songOf(it.key) }) { held, anchor ->
+                model.dropPlaylistItem(latest, held, anchor)
+            }
+        val movable = picking.active && page.reorderable()
         LazyColumn(Modifier.fillMaxSize(), state = list) {
             if (page.grouped)
                 items(page.groups, key = { "g:${it.key}" }) { group ->
@@ -510,7 +527,7 @@ private fun LibraryList(
                     )
                 }
             else
-                items(page.songs, key = { "s:${it.id}" }) { song ->
+                items(page.songs, key = { SONG + it.id }) { song ->
                     SongRow(
                         song,
                         height,
@@ -522,8 +539,15 @@ private fun LibraryList(
                             else model.play(page, song)
                         },
                         onLongClick = { model.toggle(listOf(song)) },
+                        modifier = if (movable) draggable(reorder, song.id) else Modifier,
+                        handle = if (movable) ({ DragHandle(reorder, song.id) }) else null,
                     )
                 }
         }
+        HeldRow(reorder) { id ->
+            page.songs.find { it.id == id }?.let { HeldSong(it, height, id in picking.selection) }
+        }
+        // Its handle would lie over the drag handles.
+        if (!movable) FastScroller(list, Modifier.align(Alignment.TopEnd)) { latest.landmark(it) }
     }
 }
