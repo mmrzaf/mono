@@ -10,7 +10,7 @@ data class Selection(val ids: Set<Long> = emptySet()) {
 
     operator fun contains(id: Long) = id in ids
 
-    fun countIn(group: List<Song>) = group.count { it.id in ids }
+    fun countIn(group: List<Song>) = if (ids.isEmpty()) 0 else group.count { it.id in ids }
 
     /** Adds [songs] unless all of them are already selected, in which case it removes them. */
     fun toggle(songs: List<Song>): Selection {

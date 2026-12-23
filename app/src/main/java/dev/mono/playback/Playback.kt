@@ -16,7 +16,18 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.ContentDataSource
+import androidx.media3.datasource.DataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.RenderersFactory
+import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.extractor.ExtractorsFactory
+import androidx.media3.extractor.mp3.Mp3Extractor
+import androidx.media3.extractor.mp4.Mp4Extractor
+import androidx.media3.extractor.text.SubtitleParser
+import androidx.media3.extractor.ts.AdtsExtractor
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSession.MediaItemsWithStartPosition
@@ -78,7 +89,7 @@ class Playback : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         player =
-            ExoPlayer.Builder(this)
+            audioPlayer()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(C.USAGE_MEDIA)
@@ -127,6 +138,25 @@ class Playback : MediaSessionService() {
         super.onDestroy()
     }
 
+    /**
+     * A player for the files Mono indexes. Naming the parts leaves the video, subtitle and network
+     * code out of the app. MP4 and ADTS are here for songs that only call themselves MP3.
+     */
+    private fun audioPlayer(): ExoPlayer.Builder {
+        val renderers = RenderersFactory { handler, _, listener, _, _ ->
+            arrayOf(MediaCodecAudioRenderer(this, MediaCodecSelector.DEFAULT, handler, listener))
+        }
+        val extractors = ExtractorsFactory {
+            arrayOf(
+                Mp3Extractor(),
+                Mp4Extractor(SubtitleParser.Factory.UNSUPPORTED),
+                AdtsExtractor(),
+            )
+        }
+        val files = DataSource.Factory { ContentDataSource(this) }
+        return ExoPlayer.Builder(this, renderers, ProgressiveMediaSource.Factory(files, extractors))
+    }
+
     /** Previous and Next wrap round the circle and never restart the song first. */
     private inner class Transport(player: Player) : ForwardingPlayer(player) {
         override fun play() {
@@ -151,11 +181,14 @@ class Playback : MediaSessionService() {
 
         // Some launchers colour the media card from its artwork and fall back to a pale tint under
         // white text when there is none, so a song without art still gets a dark cover.
-        override fun getMediaMetadata(): MediaMetadata =
-            super.getMediaMetadata()
+        override fun getMediaMetadata(): MediaMetadata {
+            val metadata = super.getMediaMetadata()
+            if (metadata.artworkData != null) return metadata
+            return metadata
                 .buildUpon()
                 .setArtworkData(placeholder, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
                 .build()
+        }
     }
 
     private val placeholder: ByteArray by lazy {
@@ -247,7 +280,8 @@ class Playback : MediaSessionService() {
         override fun onEvents(player: Player, events: Player.Events) {
             if (player.playbackState == Player.STATE_READY) failed.clear()
             val active = currentId()
-            if (active != lastActive) {
+            val moved = active != lastActive
+            if (moved) {
                 lastActive = active
                 listening.reset()
                 active?.let {
@@ -256,21 +290,28 @@ class Playback : MediaSessionService() {
                 }
                 while (recent.size > RECENT) recent.removeFirst()
             }
-            if (events.contains(Player.EVENT_IS_PLAYING_CHANGED)) tick(player.isPlaying)
+            if (moved || events.contains(Player.EVENT_IS_PLAYING_CHANGED)) tick(player.isPlaying)
             persist()
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) listening.reset()
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
+                listening.reset()
+                tick(player.isPlaying)
+            }
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            // A paused song that cannot be opened stays where it is: the storage may only be away
+            // for now. Pressing play tries it again and skips from there.
+            if (!player.playWhenReady) return
             val bad = currentId() ?: return
             failed += bad
             val index = player.currentMediaItemIndex
             // At most one full rotation, even with repeat-one on, then stop and say so.
             val next =
                 (1..queue.size)
+                    .asSequence()
                     .map { Queue.step(index, queue.size, it) }
                     .firstOrNull { queue[it] !in failed }
             if (next == null) {
@@ -279,7 +320,6 @@ class Playback : MediaSessionService() {
             } else {
                 player.seekToDefaultPosition(next)
                 player.prepare()
-                player.play()
             }
         }
     }
@@ -317,9 +357,6 @@ class Playback : MediaSessionService() {
             if (order.isNotEmpty()) {
                 val position = if (saved.current in rows) saved.position else 0
                 replace(order, rows.mapValues { item(it.value) }, saved.current, false, position)
-                // Idle players expose a placeholder timeline that cannot seek; preparing loads the
-                // real one while playWhenReady stays false.
-                player.prepare()
             }
         }
         restored.complete(Unit)
@@ -333,6 +370,7 @@ class Playback : MediaSessionService() {
             is Command.PlayNext ->
                 reorder(command.ids) { ids, current -> Queue.insertNext(ids, current, command.ids) }
             is Command.Move -> reorder { ids, _ -> Queue.move(ids, command.ids, command.delta) }
+            is Command.Place -> reorder { ids, _ -> Queue.place(ids, command.ids, command.anchor) }
             is Command.Remove -> reorder { ids, _ -> Queue.remove(ids, command.ids) }
             is Command.Jump -> jump(command.id)
         }
@@ -438,6 +476,8 @@ class Playback : MediaSessionService() {
         failed.clear()
         queue = order
         revision++
+        // An empty queue is never playing, or the next song added to it would start on its own.
+        player.playWhenReady = play && order.isNotEmpty()
         if (order.isEmpty()) {
             player.stop()
             player.clearMediaItems()
@@ -447,15 +487,17 @@ class Playback : MediaSessionService() {
                 order.indexOf(startId).coerceAtLeast(0),
                 position,
             )
-            if (play) {
-                player.prepare()
-                player.play()
-            } else player.pause()
+            // Even a paused queue is prepared: an idle player has a placeholder timeline that
+            // cannot seek.
+            player.prepare()
         }
         persist()
     }
 
-    /** Counts a play after enough listened time, and saves the position now and then. */
+    /**
+     * Counts a play after enough listened time, and saves the position now and then. Once the play
+     * has counted it only wakes to save, because this runs with the screen off for hours.
+     */
     private fun tick(playing: Boolean) {
         ticker?.cancel()
         if (!playing) return
@@ -464,7 +506,7 @@ class Playback : MediaSessionService() {
                 var last = SystemClock.elapsedRealtime()
                 var saved = last
                 while (isActive) {
-                    delay(TICK)
+                    delay(if (listening.counted) SAVE_EVERY else TICK)
                     val now = SystemClock.elapsedRealtime()
                     val id = currentId()
                     if (
@@ -518,7 +560,7 @@ class Playback : MediaSessionService() {
         const val TAG = "Playback"
         const val RECENT = 24
         const val ATTEMPTS = 3
-        const val TICK = 500L
+        const val TICK = 1_000L
         const val SAVE_EVERY = 30_000L
     }
 }

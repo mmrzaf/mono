@@ -27,7 +27,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableLongState
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -52,29 +53,43 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import dev.mono.R
 import dev.mono.core.Song
+import dev.mono.core.clock
 import dev.mono.playback.PlayerClient
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val POLL_MS = 500L
 
+/** Where the song is, and where a finger on the seek bar would take it. */
+@Stable
+class Playhead(position: Long) {
+    var position by mutableLongStateOf(position)
+    var target by mutableStateOf<Long?>(null)
+
+    /** The time to show: the target while dragging, otherwise the position. */
+    val shown
+        get() = target ?: position
+}
+
 /**
- * The playhead. It is read when [songId] or [playing] changes and, while playing, twice a second,
- * and only while the composable that asks for it is on screen.
+ * The playhead of the song. The position is read when [songId] or [playing] changes and, while
+ * playing, twice a second, and only while the composable that asks for it is on screen.
  */
 @Composable
-fun rememberPosition(player: PlayerClient, playing: Boolean, songId: Long): MutableLongState {
-    val position = remember { mutableLongStateOf(player.position()) }
+fun rememberPlayhead(player: PlayerClient, playing: Boolean, songId: Long): Playhead {
+    val playhead = remember(songId) { Playhead(player.position()) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(player, lifecycle, playing, songId) {
+    LaunchedEffect(player, lifecycle, playing, playhead) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            position.longValue = player.position()
+            playhead.position = player.position()
             while (playing) {
                 delay(POLL_MS)
-                position.longValue = player.position()
+                playhead.position = player.position()
             }
         }
     }
-    return position
+    return playhead
 }
 
 @Composable
@@ -115,20 +130,20 @@ fun Transport(playing: Boolean, player: PlayerClient, large: Boolean) {
 @Composable
 fun SeekBar(
     song: Song,
-    position: MutableLongState,
+    playhead: Playhead,
     player: PlayerClient,
     rail: Dp = 3.dp,
     thumb: Dp = 0.dp,
 ) {
-    var drag by remember(song.id) { mutableStateOf<Float?>(null) }
     val duration = song.duration.coerceAtLeast(1)
-    val ratio = drag ?: (position.longValue.toFloat() / duration).coerceIn(0f, 1f)
+    val ratio = (playhead.shown.toFloat() / duration).coerceIn(0f, 1f)
 
-    fun seek(to: Float) {
-        player.seek((to * duration).toLong())
-        position.longValue = player.position()
+    fun seek(to: Long) {
+        player.seek(to)
+        playhead.position = player.position()
     }
     val label = stringResource(R.string.seek)
+    val time = stringResource(R.string.seek_time, clock(playhead.shown), clock(song.duration))
     val track = LocalContentColor.current.copy(alpha = .24f)
     val fill = MaterialTheme.colorScheme.primary
     Box(
@@ -136,24 +151,31 @@ fun SeekBar(
             .height(maxOf(28.dp, thumb * 2 + 12.dp))
             .semantics {
                 contentDescription = label
+                stateDescription = time
                 progressBarRangeInfo = ProgressBarRangeInfo(ratio, 0f..1f)
                 setProgress {
-                    seek(it.coerceIn(0f, 1f))
+                    seek((it.coerceIn(0f, 1f) * duration).toLong())
                     true
                 }
             }
-            .pointerInput(song.id) {
-                detectTapGestures { seek((it.x / size.width).coerceIn(0f, 1f)) }
-            }
-            .pointerInput(song.id) {
-                detectHorizontalDragGestures(
-                    onDragEnd = {
-                        drag?.let(::seek)
-                        drag = null
-                    },
-                    onDragCancel = { drag = null },
-                ) { change, _ ->
-                    drag = (change.position.x / size.width).coerceIn(0f, 1f)
+            .pointerInput(playhead, duration) {
+                // The rail starts and ends a thumb's radius inside the touch area.
+                val inset = thumb.toPx()
+                fun time(x: Float) =
+                    (((x - inset) / (size.width - 2 * inset)).coerceIn(0f, 1f) * duration).toLong()
+                coroutineScope {
+                    launch { detectTapGestures { seek(time(it.x)) } }
+                    launch {
+                        detectHorizontalDragGestures(
+                            onDragEnd = {
+                                playhead.target?.let(::seek)
+                                playhead.target = null
+                            },
+                            onDragCancel = { playhead.target = null },
+                        ) { change, _ ->
+                            playhead.target = time(change.position.x)
+                        }
+                    }
                 }
             }
             .drawBehind {
@@ -177,11 +199,11 @@ fun MiniPlayer(
     onOpen: () -> Unit,
     openLabel: String = stringResource(R.string.open_player),
 ) {
-    val position = rememberPosition(player, now.playing, song.id)
+    val playhead = rememberPlayhead(player, now.playing, song.id)
     Column(Modifier.fillMaxWidth()) {
-        SeekBar(song, position, player)
+        SeekBar(song, playhead, player)
         Row(
-            Modifier.padding(start = 12.dp, end = 4.dp, bottom = 6.dp),
+            Modifier.padding(start = KEYLINE, end = ICON_EDGE, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(

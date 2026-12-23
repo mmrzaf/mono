@@ -1,18 +1,24 @@
 package dev.mono.ui
 
-import android.Manifest
-import android.content.pm.PackageManager
+import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.LocalActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,6 +48,7 @@ import dev.mono.Mono
 import dev.mono.Notices
 import dev.mono.data.Settings
 import dev.mono.playback.PlayerClient
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private val container: Container
@@ -51,22 +59,37 @@ class MainActivity : ComponentActivity() {
             initializer {
                 LibraryViewModel(
                     container.library,
+                    container.playlists,
                     container.settings,
                     container.player,
-                    container.notices,
                 )
             }
-            initializer { PlayerViewModel(container.player, container.library, container.notices) }
+            initializer {
+                PlayerViewModel(container.player, container.library, container.playlists)
+            }
         }
     }
     private val library: LibraryViewModel by viewModels { factory }
     private val playerModel: PlayerViewModel by viewModels { factory }
 
+    /**
+     * The interface is written in English, so on a phone in another language its direction and
+     * numbers stay English too. Names from the music still follow their own letters.
+     */
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        applyOverrideConfiguration(Configuration().apply { setLocale(Locale.ENGLISH) })
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        container.player.connect()
         setContent { MonoApp(library, playerModel, container.player, container.notices) }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        container.player.connect()
     }
 
     override fun onDestroy() {
@@ -77,8 +100,12 @@ class MainActivity : ComponentActivity() {
 
 private enum class Screen {
     Library,
+    Player,
     Settings,
 }
+
+private const val SLIDE_MS = 220
+private const val FADE_MS = 120
 
 @Composable
 private fun MonoApp(
@@ -94,14 +121,12 @@ private fun MonoApp(
         val now by playerModel.now.collectAsStateWithLifecycle()
         SystemBars(isDark(settings))
         Notifications(notices, snackbar)
-        NotificationPermission(now.playing)
         Scaffold(
-            snackbarHost = { SnackbarHost(snackbar) },
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets.safeDrawing,
         ) { padding ->
             Box(Modifier.padding(padding).fillMaxSize()) {
-                Screens(library, playerModel, player, settings, now)
+                Screens(library, playerModel, player, settings, now, snackbar)
             }
         }
     }
@@ -114,34 +139,78 @@ private fun Screens(
     player: PlayerClient,
     settings: Settings,
     now: NowPlaying,
+    snackbar: SnackbarHostState,
 ) {
     var screen by rememberSaveable { mutableStateOf(Screen.Library) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     val song = now.song
     val playlists by playerModel.playlists.collectAsStateWithLifecycle()
+    // Emptying the queue closes the player for good, or the next song would open it unasked. The
+    // song is also missing for a moment after launch, which must not close anything.
+    var hadSong by remember { mutableStateOf(false) }
+    LaunchedEffect(song == null) {
+        if (song == null && hadSong) expanded = false
+        hadSong = song != null
+    }
+    val target =
+        when {
+            screen == Screen.Settings -> Screen.Settings
+            expanded && song != null -> Screen.Player
+            else -> Screen.Library
+        }
+    AnimatedContent(target, transitionSpec = { transition() }, label = "screen") { shown ->
+        when (shown) {
+            Screen.Settings ->
+                WithSnackbar(snackbar) {
+                    SettingsScreen(library, settings) { screen = Screen.Library }
+                }
+            Screen.Player ->
+                WithSnackbar(snackbar) {
+                    // The song is gone while the player slides away from an emptied queue.
+                    if (song != null)
+                        PlayerScreen(
+                            now = now,
+                            song = song,
+                            player = player,
+                            rowHeight = settings.density.rowDp,
+                            playlists = playlists.orEmpty(),
+                            nameTaken = { library.nameTaken(it, null) },
+                            onCreatePlaylist = playerModel::createPlaylist,
+                            onAddToPlaylist = playerModel::addToPlaylist,
+                            onClose = { expanded = false },
+                        )
+                }
+            Screen.Library ->
+                LibraryScreen(
+                    model = library,
+                    now = now,
+                    player = player,
+                    settings = settings,
+                    snackbar = snackbar,
+                    onOpenPlayer = { expanded = true },
+                    onOpenSettings = { screen = Screen.Settings },
+                )
+        }
+    }
+}
+
+/** The player rises from the mini player and sinks back into it. Settings fade in and out. */
+private fun AnimatedContentTransitionScope<Screen>.transition(): ContentTransform =
     when {
-        screen == Screen.Settings -> SettingsScreen(library, settings) { screen = Screen.Library }
-        expanded && song != null ->
-            PlayerScreen(
-                now = now,
-                song = song,
-                player = player,
-                rowHeight = settings.density.rowDp,
-                playlists = playlists,
-                nameTaken = { library.nameTaken(it, null) },
-                onCreatePlaylist = playerModel::createPlaylist,
-                onAddToPlaylist = playerModel::addToPlaylist,
-                onClose = { expanded = false },
-            )
-        else ->
-            LibraryScreen(
-                model = library,
-                now = now,
-                player = player,
-                settings = settings,
-                onOpenPlayer = { expanded = true },
-                onOpenSettings = { screen = Screen.Settings },
-            )
+        targetState == Screen.Player ->
+            slideInVertically(tween(SLIDE_MS)) { it } togetherWith fadeOut(tween(SLIDE_MS))
+        initialState == Screen.Player ->
+            (fadeIn(tween(SLIDE_MS)) togetherWith slideOutVertically(tween(SLIDE_MS)) { it })
+                .apply { targetContentZIndex = -1f }
+        else -> fadeIn(tween(FADE_MS)) togetherWith fadeOut(tween(FADE_MS))
+    }
+
+/** A screen with notices along its bottom edge. The library places them above the mini player. */
+@Composable
+private fun WithSnackbar(snackbar: SnackbarHostState, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize()) {
+        content()
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -170,29 +239,6 @@ private fun Notifications(notices: Notices, snackbar: SnackbarHostState) {
                     duration = if (action != null) SnackbarDuration.Long else SnackbarDuration.Short,
                 )
             if (result == SnackbarResult.ActionPerformed) notice.onAction()
-        }
-    }
-}
-
-/**
- * Android 13 and newer show media controls only with the notification permission, so ask once, when
- * music starts.
- */
-@Composable
-private fun NotificationPermission(playing: Boolean) {
-    val context = LocalContext.current
-    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    var asked by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(playing) {
-        if (
-            playing &&
-                !asked &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
-                    PackageManager.PERMISSION_GRANTED
-        ) {
-            asked = true
-            request.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 }

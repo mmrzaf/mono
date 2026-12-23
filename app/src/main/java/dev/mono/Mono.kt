@@ -5,6 +5,7 @@ import androidx.room.Room
 import dev.mono.data.Catalog
 import dev.mono.data.Library
 import dev.mono.data.PlaybackStore
+import dev.mono.data.Playlists
 import dev.mono.data.SettingsStore
 import dev.mono.playback.PlayerClient
 import kotlinx.coroutines.CoroutineScope
@@ -23,9 +24,10 @@ class Container(app: Application) {
      */
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val notices = Notices()
-    val settings = SettingsStore(app)
+    val settings = SettingsStore(app, scope)
     private val db = Room.databaseBuilder(app, Catalog::class.java, "mono.db").build()
     val library = Library(app, db, scope, notices)
+    val playlists = Playlists(db, scope, notices)
     val playbackStore = PlaybackStore(db)
     val player = PlayerClient(app)
 }

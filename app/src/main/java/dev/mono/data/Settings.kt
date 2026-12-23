@@ -2,18 +2,24 @@ package dev.mono.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import androidx.datastore.preferences.preferencesDataStoreFile
 import dev.mono.core.Grouping
 import dev.mono.core.Scope
 import dev.mono.core.Sort
 import dev.mono.core.SortOrder
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 enum class ThemeMode {
     System,
@@ -59,41 +65,44 @@ data class Settings(
     fun sortFor(scope: Scope): SortOrder = sorts[scope] ?: SortOrder.first(scope)
 }
 
-private val Context.store by preferencesDataStore("settings")
-
-/** Typed access to the preferences. Unknown or invalid stored values fall back to the defaults. */
-class SettingsStore(context: Context) {
-    private val store: DataStore<Preferences> = context.applicationContext.store
+/**
+ * Typed access to the preferences. Unknown or invalid stored values fall back to the defaults.
+ * Writes run in [scope], the app's own, so one made while the screen closes is not lost.
+ */
+class SettingsStore(context: Context, private val scope: CoroutineScope) {
+    // A damaged file costs the listener their settings, not the app.
+    private val store: DataStore<Preferences> =
+        PreferenceDataStoreFactory.create(
+            corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
+        ) {
+            context.preferencesDataStoreFile("settings")
+        }
 
     val settings: Flow<Settings> = store.data.map { it.toSettings() }
 
-    suspend fun setTheme(value: ThemeMode) = put(THEME, value.name)
+    fun setTheme(value: ThemeMode) = put(THEME, value.name)
 
-    suspend fun setDarkBackground(value: DarkBackground) = put(BACKGROUND, value.name)
+    fun setDarkBackground(value: DarkBackground) = put(BACKGROUND, value.name)
 
-    suspend fun setAccent(value: Accent) = put(ACCENT, value.name)
+    fun setAccent(value: Accent) = put(ACCENT, value.name)
 
-    suspend fun setDensity(value: Density) = put(DENSITY, value.name)
+    fun setDensity(value: Density) = put(DENSITY, value.name)
 
-    suspend fun setMinimumSeconds(value: Int) {
-        store.edit { it[MINIMUM] = value }
+    fun setMinimumSeconds(value: Int) = edit { it[MINIMUM] = value }
+
+    fun setGrouping(value: Grouping) = put(GROUPING, value.name)
+
+    fun setAnchor(key: String?) = edit { if (key == null) it.remove(ANCHOR) else it[ANCHOR] = key }
+
+    fun setSort(scope: Scope, order: SortOrder) = edit {
+        it[stringPreferencesKey("sort.${scope.name}")] = order.sort.name
+        it[booleanPreferencesKey("descending.${scope.name}")] = order.descending
     }
 
-    suspend fun setGrouping(value: Grouping) = put(GROUPING, value.name)
+    private fun put(key: Preferences.Key<String>, value: String) = edit { it[key] = value }
 
-    suspend fun setAnchor(key: String?) {
-        store.edit { if (key == null) it.remove(ANCHOR) else it[ANCHOR] = key }
-    }
-
-    suspend fun setSort(scope: Scope, order: SortOrder) {
-        store.edit {
-            it[stringPreferencesKey("sort.${scope.name}")] = order.sort.name
-            it[booleanPreferencesKey("descending.${scope.name}")] = order.descending
-        }
-    }
-
-    private suspend fun put(key: Preferences.Key<String>, value: String) {
-        store.edit { it[key] = value }
+    private fun edit(change: (MutablePreferences) -> Unit) {
+        scope.launch { store.edit { change(it) } }
     }
 
     private fun Preferences.toSettings(): Settings {

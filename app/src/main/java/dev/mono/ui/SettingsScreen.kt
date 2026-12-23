@@ -1,7 +1,10 @@
 package dev.mono.ui
 
+import android.icu.text.RelativeDateTimeFormatter
+import android.icu.text.RelativeDateTimeFormatter.AbsoluteUnit
+import android.icu.text.RelativeDateTimeFormatter.Direction
+import android.icu.text.RelativeDateTimeFormatter.RelativeUnit
 import android.provider.DocumentsContract
-import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,6 +24,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -41,6 +47,8 @@ import dev.mono.data.Root
 import dev.mono.data.ScanState
 import dev.mono.data.Settings
 import dev.mono.data.ThemeMode
+import java.util.Locale
+import kotlin.math.floor
 
 @Composable
 fun SettingsScreen(model: LibraryViewModel, settings: Settings, onClose: () -> Unit) {
@@ -51,6 +59,18 @@ fun SettingsScreen(model: LibraryViewModel, settings: Settings, onClose: () -> U
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             uri?.let(model::addFolder)
         }
+    var forgetting by remember { mutableStateOf<Root?>(null) }
+    forgetting?.let { root ->
+        ConfirmDialog(
+            stringResource(R.string.forget_folder_confirm, folderLabel(root.uri)),
+            stringResource(R.string.forget_folder),
+            onConfirm = {
+                model.removeFolder(root)
+                forgetting = null
+            },
+            onDismiss = { forgetting = null },
+        )
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)
     ) {
@@ -72,7 +92,7 @@ fun SettingsScreen(model: LibraryViewModel, settings: Settings, onClose: () -> U
             FolderRow(
                 root,
                 onRestore = { choose.launch(root.uri.toUri().asDocument()) },
-                onRemove = { model.removeFolder(root) },
+                onRemove = { forgetting = root },
             )
         }
         Row {
@@ -182,10 +202,7 @@ private fun FolderRow(root: Root, onRestore: () -> Unit, onRemove: () -> Unit) {
                     root.access == Access.Revoked -> stringResource(R.string.access_revoked)
                     root.access == Access.Unreadable -> stringResource(R.string.folder_unreadable)
                     root.scannedAt != null ->
-                        stringResource(
-                            R.string.scanned_at,
-                            DateUtils.getRelativeTimeSpanString(root.scannedAt),
-                        )
+                        stringResource(R.string.scanned_at, ago(root.scannedAt))
                     else -> stringResource(R.string.not_scanned)
                 }
             Text(
@@ -202,6 +219,21 @@ private fun FolderRow(root: Root, onRestore: () -> Unit, onRemove: () -> Unit) {
             stringResource(R.string.forget_folder),
             onClick = onRemove,
         )
+    }
+}
+
+/** How long ago [at] was, in the interface's language whatever the phone's is. */
+private fun ago(at: Long): String {
+    val formatter = RelativeDateTimeFormatter.getInstance(Locale.ENGLISH)
+    val minutes = ((System.currentTimeMillis() - at) / 60_000).toDouble()
+
+    fun last(count: Double, unit: RelativeUnit) =
+        formatter.format(floor(count), Direction.LAST, unit)
+    return when {
+        minutes < 1 -> formatter.format(Direction.PLAIN, AbsoluteUnit.NOW)
+        minutes < 60 -> last(minutes, RelativeUnit.MINUTES)
+        minutes < 24 * 60 -> last(minutes / 60, RelativeUnit.HOURS)
+        else -> last(minutes / (24 * 60), RelativeUnit.DAYS)
     }
 }
 

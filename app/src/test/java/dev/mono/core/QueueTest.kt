@@ -44,6 +44,56 @@ class QueueTest {
     }
 
     @Test
+    fun placingGathersTheChosenEntriesAtTheGap() {
+        val ids = (1L..6).toList()
+        assertEquals(listOf(1L, 5L, 2L, 3L, 4L, 6L), Queue.place(ids, setOf(5), 2))
+        assertEquals(listOf(1L, 3L, 2L, 6L, 4L, 5L), Queue.place(ids, setOf(6, 2), 4))
+        assertEquals(listOf(1L, 3L, 4L, 5L, 6L, 2L), Queue.place(ids, setOf(2), null))
+    }
+
+    @Test
+    fun placingOnAChosenEntryUsesTheGapBesideIt() {
+        val ids = (1L..6).toList()
+        assertEquals(listOf(1L, 3L, 2L, 5L, 4L, 6L), Queue.place(ids, setOf(2, 5), 4))
+        assertEquals(listOf(1L, 3L, 4L, 2L, 5L, 6L), Queue.place(ids, setOf(2, 5), 5))
+        assertEquals(ids, Queue.place(ids, setOf(3), 3))
+    }
+
+    @Test
+    fun placingBeforeAMissingEntryDoesNothing() {
+        val ids = (1L..3).toList()
+        assertEquals(ids, Queue.place(ids, setOf(1), 9))
+    }
+
+    @Test
+    fun aMoveStepsOverEntriesTheListenerCannotSee() {
+        // 9 is a missing file between 1 and 2, so moving 2 up must still pass 1.
+        val ids = listOf(1L, 9L, 2L, 3L)
+        val shown = setOf(1L, 2L, 3L)
+        assertEquals(listOf(2L, 9L, 1L, 3L), Queue.moveShown(ids, shown, setOf(2), -1))
+        assertEquals(listOf(1L, 9L, 3L, 2L), Queue.moveShown(ids, shown, setOf(2), 1))
+        assertEquals(ids, Queue.moveShown(ids, shown, setOf(1), -1))
+    }
+
+    @Test
+    fun puttingBackRestoresTheOriginalOrder() {
+        val before = (1L..6).toList()
+        for (removed in
+            listOf(setOf(1L), setOf(6L), setOf(2L, 3L), setOf(1L, 4L, 6L), before.toSet())) {
+            val after = Queue.remove(before, removed)
+            assertEquals(before, Queue.putBack(after, before, removed))
+        }
+    }
+
+    @Test
+    fun puttingBackKeepsLaterEdits() {
+        val before = listOf(1L, 2L, 3L, 4L)
+        // After 2 was removed, 4 moved to the front, 3 was deleted and 7 was added.
+        assertEquals(listOf(4L, 1L, 2L, 7L), Queue.putBack(listOf(4, 1, 7), before, setOf(2)))
+        assertEquals(listOf(1L, 2L), Queue.putBack(listOf(1, 2), before, setOf(2)))
+    }
+
+    @Test
     fun stepWrapsAtBothEnds() {
         assertEquals(0, Queue.step(2, 3, 1))
         assertEquals(2, Queue.step(0, 3, -1))

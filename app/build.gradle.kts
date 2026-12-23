@@ -18,8 +18,8 @@ android {
         applicationId = "dev.mono.offline"
         minSdk = 30
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.1.0"
     }
 
     // The app ships English only, so the translations bundled in AndroidX libraries are dead
@@ -27,6 +27,15 @@ android {
     androidResources { localeFilters += "en" }
 
     dependenciesInfo { includeInApk = false }
+
+    // Metadata for debuggers and Kotlin reflection, which the app does not use.
+    packaging.resources.excludes +=
+        setOf(
+            "DebugProbesKt.bin",
+            "kotlin/**",
+            "kotlin-tooling-metadata.json",
+            "META-INF/*.version",
+        )
 
     buildFeatures {
         compose = true
@@ -60,6 +69,14 @@ android {
 
     lint {
         disable += setOf("GradleDependency", "AndroidGradlePluginVersion", "NewerVersionAvailable")
+        // Media3 posts the only notification, and media controls need no permission.
+        disable += "NotificationPermission"
+    }
+
+    // The playback and screen tests run the real app on Robolectric.
+    testOptions.unitTests {
+        isIncludeAndroidResources = true
+        all { it.maxHeapSize = "2g" }
     }
 }
 
@@ -80,4 +97,7 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.session)
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.compose.ui.test)
+    testImplementation(libs.media3.test.utils)
 }

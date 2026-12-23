@@ -9,7 +9,6 @@ import androidx.room.withTransaction
 import dev.mono.Message
 import dev.mono.Notices
 import dev.mono.R
-import dev.mono.core.Playlist
 import dev.mono.core.Song
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -21,7 +20,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -36,9 +34,12 @@ sealed interface ScanState {
     data class Running(val found: Int) : ScanState
 }
 
-data class DeleteOutcome(val removed: List<Long>, val denied: Int, val failed: Int)
+/** How long data outlives its last reader, so turning the phone does not read it again. */
+const val LINGER_MS = 5_000L
 
-/** The one place that reads and changes the library: songs, folders, playlists and scans. */
+private class DeleteOutcome(val removed: List<Long>, val denied: Int, val failed: Int)
+
+/** The one place that reads and changes the library: songs, folders and scans. */
 class Library(
     private val context: Context,
     private val db: Catalog,
@@ -51,24 +52,22 @@ class Library(
     private var restarting = false
     private val scanning = MutableStateFlow<ScanState>(ScanState.Idle)
 
-    /** Every known song, available or not. `null` until the first read. */
+    /**
+     * Every known song, available or not. `null` until the first read. Every counted play changes
+     * it, so it is only read while a screen shows it and not while music plays in a pocket.
+     */
     val songs: StateFlow<List<Song>?> =
         dao.songs()
             .map { rows -> rows.map { it.toSong() } }
             .flowOn(Dispatchers.Default)
-            .stateIn(scope, SharingStarted.Eagerly, null)
+            .stateIn(scope, SharingStarted.WhileSubscribed(LINGER_MS), null)
 
-    val index: Flow<Map<Long, Song>> =
-        songs.map { list -> list.orEmpty().associateBy { it.id } }.flowOn(Dispatchers.Default)
-
-    val playlists: Flow<List<Playlist>> =
-        combine(dao.playlists(), dao.playlistItems()) { playlists, items ->
-                val byPlaylist = items.groupBy({ it.playlistId }, { it.songId })
-                playlists.map {
-                    Playlist(it.playlistId.toString(), it.name, byPlaylist[it.playlistId].orEmpty())
-                }
-            }
+    /** The same songs by id, built once for every screen that looks them up. */
+    val index: StateFlow<Map<Long, Song>> =
+        songs
+            .map { list -> list.orEmpty().associateBy { it.id } }
             .flowOn(Dispatchers.Default)
+            .stateIn(scope, SharingStarted.WhileSubscribed(LINGER_MS), emptyMap())
 
     val roots: Flow<List<Root>> =
         dao.roots().map { rows ->
@@ -132,28 +131,35 @@ class Library(
      * Takes the grant for [uri], remembers it as a folder and scans. Choosing a known folder
      * restores its access.
      */
-    suspend fun addRoot(uri: Uri) {
+    fun addRoot(uri: Uri) {
         if (!take(uri)) {
             notices.post(Message.of(R.string.folder_denied))
             return
         }
-        val id = dao.addRoot(RootRow(treeUri = uri.toString()))
-        if (id == -1L) dao.root(uri.toString())?.let { dao.setAccess(it.rootId, Access.Granted) }
-        stopScan()
-        scan()
+        scope.launch {
+            val id = dao.addRoot(RootRow(treeUri = uri.toString()))
+            if (id == -1L)
+                dao.root(uri.toString())?.let { dao.setAccess(it.rootId, Access.Granted) }
+            stopScan()
+            scan()
+        }
     }
 
     /** Forgets a folder at once: its songs vanish unless another folder still holds them. */
-    suspend fun removeRoot(root: Root) {
-        stopScan()
-        db.withTransaction {
-            dao.deleteRoot(root.id)
-            dao.refreshAvailability()
+    fun removeRoot(root: Root) {
+        scope.launch {
+            stopScan()
+            db.withTransaction {
+                dao.deleteRoot(root.id)
+                dao.refreshAvailability()
+            }
+            val uri = root.uri.toUri()
+            val resolver = context.contentResolver
+            // The listener may have withdrawn the grant already, and releasing nothing throws.
+            if (resolver.persistedUriPermissions.any { it.uri == uri })
+                resolver.releasePersistableUriPermission(uri, GRANT)
+            if (dao.rootList().isNotEmpty()) scan()
         }
-        runCatching {
-            context.contentResolver.releasePersistableUriPermission(root.uri.toUri(), GRANT)
-        }
-        if (dao.rootList().isNotEmpty()) scan()
     }
 
     private fun take(uri: Uri): Boolean =
@@ -172,40 +178,20 @@ class Library(
             }
         }
 
-    suspend fun createPlaylist(name: String, songIds: List<Long>): Long =
-        db.withTransaction {
-            val id =
-                dao.addPlaylist(
-                    PlaylistRow(name = name.trim(), created = System.currentTimeMillis())
-                )
-            dao.addPlaylistItems(items(id, songIds.distinct()))
-            id
-        }
-
-    suspend fun renamePlaylist(id: Long, name: String) = dao.renamePlaylist(id, name.trim())
-
-    suspend fun deletePlaylist(id: Long) = dao.deletePlaylist(id)
-
     /**
-     * Rewrites a playlist from its current content in one transaction and returns what it held
-     * before.
+     * Deletes the files for good and calls [onRemoved] with the ones that are gone. Playlists and
+     * the saved queue lose them through foreign keys. Runs in the app's scope, because closing the
+     * screen halfway must not leave deleted files in the index.
      */
-    suspend fun editPlaylist(id: Long, edit: (List<Long>) -> List<Long>): List<Long> =
-        db.withTransaction {
-            val before = dao.playlistSongs(id)
-            val after = edit(before).distinct()
-            if (after != before) {
-                dao.clearPlaylist(id)
-                dao.addPlaylistItems(items(id, after))
-            }
-            before
+    fun deleteFiles(songs: List<Song>, onRemoved: (Set<Long>) -> Unit) {
+        scope.launch {
+            val outcome = delete(songs)
+            if (outcome.removed.isNotEmpty()) onRemoved(outcome.removed.toSet())
+            notices.post(report(outcome))
         }
+    }
 
-    private fun items(id: Long, songIds: List<Long>) =
-        songIds.mapIndexed { ordinal, song -> PlaylistItemRow(id, song, ordinal) }
-
-    /** Deletes the files for good. Playlists and the saved queue lose them through foreign keys. */
-    suspend fun deleteFiles(songs: List<Song>): DeleteOutcome =
+    private suspend fun delete(songs: List<Song>): DeleteOutcome =
         withContext(Dispatchers.IO) {
             val removed = mutableListOf<Long>()
             var denied = 0
@@ -224,6 +210,17 @@ class Library(
             removed.chunked(SQL_VARIABLES).forEach { dao.deleteSongs(it) }
             DeleteOutcome(removed, denied, failed)
         }
+
+    private fun report(outcome: DeleteOutcome): Message {
+        val removed = outcome.removed.size
+        return when {
+            outcome.denied > 0 ->
+                Message.plural(R.plurals.delete_denied, outcome.denied, removed, outcome.denied)
+            outcome.failed > 0 ->
+                Message.plural(R.plurals.delete_failed, outcome.failed, removed, outcome.failed)
+            else -> Message.plural(R.plurals.delete_done, removed, removed)
+        }
+    }
 
     suspend fun count(id: Long) = dao.count(id)
 
